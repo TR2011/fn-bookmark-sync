@@ -82,7 +82,7 @@ def wait_ready(port, proc, timeout=25):
 
 
 def static_checks():
-    print("\n— FPK 桌面入口与命名（v1.3.0 单图标） —")
+    print("\n— FPK 桌面入口与命名（单图标） —")
     cfg = json.loads((ROOT / "fpk/app/ui/config").read_text(encoding="utf-8"))[".url"]
     check("桌面只保留一个图标", len(cfg) == 1, list(cfg.keys()))
     main_entry = cfg["edge-bookmarks.main"]
@@ -174,7 +174,7 @@ def static_checks():
     check("前端不再读取本地反代设置", "fn_proxy_path" not in js and "PROXY_KEY" not in js)
     check("界面样式含书签表格与弹窗", ".bm-table" in css and ".modal-card" in css)
 
-    print("\n— v1.3.0：紧凑布局 / 设备管理页 / 只读浏览 —")
+    print("\n— 紧凑布局 / 设备管理页 / 只读浏览 —")
     check("连接卡片常显（不再折叠）",
           '<details class="connect"' not in page and 'class="connect"' in page)
     check("设备列表可进入详情页",
@@ -193,7 +193,7 @@ def static_checks():
     check("书签浏览标记所属设备", "dev-badge" in js and "n.devices" in js)
     check("紧凑样式：树行与设备标签", ".tree-row" in css and ".dev-badge" in css)
 
-    print("\n— v1.3.0：插件紧凑化与本机备份还原 —")
+    print("\n— 插件紧凑化与本机备份还原 —")
     bg = (ROOT / "extension/background.js").read_text(encoding="utf-8")
     pop = (ROOT / "extension/popup.html").read_text(encoding="utf-8")
     check("插件可列出本机历史备份", "LIST_SNAPSHOTS" in bg and "listSnapshots" in bg)
@@ -203,7 +203,7 @@ def static_checks():
           'id="snapChips"' in pop and 'id="restoreBtn"' in pop)
     check("弹窗不再用折叠区收纳操作", '<details class="more"' not in pop)
 
-    print("\n— v1.0.0：插件面板一体化（无独立设置页 / 无下拉菜单） —")
+    print("\n— 插件面板一体化（无独立设置页 / 无下拉菜单） —")
     popjs_src = (ROOT / "extension/popup.js").read_text(encoding="utf-8")
     popcss_src = (ROOT / "extension/popup.css").read_text(encoding="utf-8")
     check("独立设置页已合并进面板", not (ROOT / "extension/options.html").exists())
@@ -231,7 +231,7 @@ def static_checks():
     check("重置设备 ID 会同时换指纹",
           "getRandomValues" in bg and "deviceKey: freshKey" in bg)
 
-    print("\n— v1.3.1：设备标签拉取 / 策略自动保存 / 快照管理 —")
+    print("\n— 设备标签拉取 / 策略自动保存 / 快照管理 —")
     popjs = (ROOT / "extension/popup.js").read_text(encoding="utf-8")
     popcss = (ROOT / "extension/popup.css").read_text(encoding="utf-8")
 
@@ -269,7 +269,7 @@ def static_checks():
           "/api/v1/snapshots/manage" in src and "delete_snapshots" in src and
           "source_client" in src)
 
-    print("\n— v1.3.2：去掉健康检查 / HTML·CSV·JSON 多格式导出 —")
+    print("\n— 去掉健康检查 / HTML·CSV·JSON 多格式导出 —")
     check("设置页不再有健康检查入口",
           "健康检查" not in page and 'href="api/v1/health"' not in page)
     check("顶栏不再有恒绿状态灯",
@@ -303,7 +303,7 @@ def static_checks():
           'return self._json({"ok": True, "tree": data})' in src)
     check("版本号已统一 1.0.0", 'VERSION = "1.0.0"' in src and "v1.0.0" in page)
 
-    print("\n— v1.4.0：品牌中立与多浏览器支持 —")
+    print("\n— 品牌中立与多浏览器支持 —")
     check("插件版本门槛降到 91",
           extmanifest.get("minimum_chrome_version") == "91",
           extmanifest.get("minimum_chrome_version"))
@@ -516,7 +516,7 @@ def main():
         code, j, _ = req(port, "/api/v1/setup/state")
         check("初始化状态也带插件地址", bool(j.get("pluginUrls")), j.get("pluginUrls"))
 
-        print("\n— v1.0.0：内外网地址配置与端口提醒 —")
+        print("\n— 内外网地址配置与端口提醒 —")
         code, _, _ = req(port, "/api/v1/network")
         check("内外网配置接口需要登录", code == 401)
         code, j, _ = req(port, "/api/v1/network", token=admin)
@@ -674,7 +674,7 @@ def main():
               isinstance(j, dict) and j.get("channel") == "direct" and
               isinstance(j.get("prefixes"), list))
 
-        print("\n— v1.0.0：设备指纹认回与设备合并 —")
+        print("\n— 设备指纹认回与设备合并 —")
         tree_dev = [{"id": "0", "title": "", "children": [
             {"id": "1", "title": "收藏夹栏", "children": [
                 {"id": "21", "title": "飞牛", "url": "https://www.fnnas.com/"},

@@ -5,21 +5,19 @@ Fn收藏夹同步 · 飞牛 OS 服务端（v1.0.0）
 
 零第三方依赖，仅使用 Python 标准库（http.server / sqlite3 / hashlib）。
 
-v1.1.0 起：取消随机访问令牌，改为用户名 + 密码；多用户按 user_id 隔离。
-v1.2.0 起：
-  * 书签自动去重：同一用户下按规范化网址唯一存储，跨设备重复只保留一条；
-  * 管理端可对书签增删改查（含批量删除、回收站恢复）。
-v1.0.0 起：
-  * 管理端只保存内外网地址：内网按检测结果自动填入（沿用 8765 端口），
-    外网填域名即可（不写端口 = 走 80/443 反代）；
-  * 不再生成 / 下发可粘贴的插件配置，也不再带账号——账号密码由用户在
-    浏览器插件面板里自己填；
-v1.5.0 起：
-  * 内网 / 外网地址可在管理页各填一次（config.json 的 network 段），
-    留空则继续按当前访问方式自动识别；
+能力概览：
+  * 用户名 + 密码登录（PBKDF2 加盐），多用户按 user_id 完全隔离，不发放随机访问令牌；
+  * 书签自动去重：同一用户下按规范化网址唯一存储，来源设备单独记录，
+    跨设备重复只保留一条；
+  * 管理端可对书签增删改查（批量删除、批量改文件夹、回收站恢复）；
+  * 管理端只保存内外网地址（config.json 的 network 段）：内网按检测结果自动填入
+    （沿用 8765 端口），外网填「域名 + 端口」；留空则按当前访问方式自动识别；
+  * 账号密码由用户在浏览器插件面板里自己填，服务端不保存也不下发；
   * 插件配置按「内网 → 外网 → 当前页 → 自动识别」排列候选，逐个探测、
     哪个通就用哪个，换网络不需要改设置；
-  * 对外端口与反代给出明确提醒（TCP 8765 / FN Connect 不转发自定义端口）。
+  * 对外端口与反代给出明确提醒（TCP 8765 / FN Connect 不转发自定义端口）；
+  * 设备按环境指纹识别：插件重装后自动认回同一台设备，也可手动合并重复设备；
+  * 每台设备保留最近 10 份书签树快照，支持还原与 HTML / CSV / JSON 导出。
 
 三条访问通道（同一进程、同一份数据）：
     TCP 8765            浏览器插件 / 局域网直连
@@ -67,7 +65,7 @@ LEGACY_TOKEN_PATHS = {
     "/api/v1/token", "/api/v1/token/check", "/api/v1/token/reset",
     "/api/v1/setup/claim",
 }
-LEGACY_TOKEN_MESSAGE = ("该接口已在 v1.1.0 移除：本版本改用「用户名 + 密码」登录，"
+LEGACY_TOKEN_MESSAGE = ("旧版令牌接口已移除：本版本改用「用户名 + 密码」登录，"
                         "请把浏览器插件升级到 1.0.0 并在插件面板里填写账号密码")
 MAX_BODY = 32 * 1024 * 1024       # 单次同步最大 32MB
 KEEP_SNAPSHOTS = 10               # 每台设备保留的历史快照数
@@ -142,7 +140,7 @@ def auto_prefix(raw):
 
 
 # ---------------------------------------------------------------------------
-# 内外网地址（v1.5.0）：管理页可显式配置；留空则沿用自动识别
+# 内外网地址：管理页可显式配置；留空则沿用自动识别
 # ---------------------------------------------------------------------------
 
 NETWORK_KEYS = ("lanUrl", "wanUrl")
@@ -361,7 +359,7 @@ def clean_title(value, fallback=""):
 
 
 # ---------------------------------------------------------------------------
-# 插件地址自动推算（v1.2.0：界面不再需要任何地址输入框）
+# 插件地址自动推算（界面不需要任何地址输入框）
 # ---------------------------------------------------------------------------
 
 def safe_host(raw):
@@ -400,9 +398,9 @@ def external_origin(headers, gateway=False):
 def plugin_addresses(app, base, headers, gateway=False):
     """列出插件可用的全部地址，按优先级排列。
 
-    v1.5.0 规则：
+    地址优先规则：
     1. 管理页显式配置的**内网地址**作主地址、**外网地址**作备用地址；
-    2. 都留空时退回 v1.2.1 的老行为：主地址 = 当前管理页地址；
+    2. 都留空时退回老行为：主地址 = 当前管理页地址；
     3. 局域网枚举、主机名直连、显式反代前缀、网关入口继续留在候选池，
        插件逐个探测 /api/v1/health，哪个通就用哪个——换网络不用改设置。
     """
@@ -490,7 +488,7 @@ def plugin_addresses(app, base, headers, gateway=False):
 def plugin_config(info):
     """历史兼容：仅描述「用哪个地址」。
 
-    v1.0.0 起管理端不再生成可复制的插件配置（账号密码由用户在插件面板自填），
+    管理端不生成可复制的插件配置（账号密码由用户在插件面板自填），
     这里只保留内部使用的地址三元组，不再产出 configText。
     """
     return {"serverUrl": info["primary"],
@@ -757,7 +755,7 @@ CREATE TABLE IF NOT EXISTS logs (
 CREATE INDEX IF NOT EXISTS idx_log_user ON logs(user_id);
 """
 
-# v1.2.0：书签表改为「每个用户每个规范化网址唯一」，来源单独记到
+# 书签表「每个用户每个规范化网址唯一」，来源单独记到
 # bookmark_sources，删除过的网址记到 tombstones（同步时跳过，可恢复）。
 # 唯一索引必须在回填 url_key、合并重复行之后创建，因此不放在这里。
 SCHEMA_V3_BASE = """
@@ -897,7 +895,7 @@ class Store:
 
     @staticmethod
     def _ensure_device_key(conn):
-        """v1.5.2：devices 增加设备指纹列，老库就地补列。"""
+        """devices 增加设备指纹列，老库就地补列。"""
         cols = {r[1] for r in conn.execute("PRAGMA table_info(devices)")}
         if "device_key" not in cols:
             conn.execute("ALTER TABLE devices ADD COLUMN device_key TEXT")
@@ -1245,7 +1243,7 @@ class Store:
                     "WHERE s.user_id=b.user_id AND s.url_key=b.url_key AND s.client_id<>?))")
             args.append(exclude_client)
         if source_client:
-            # v1.3.1：插件按设备标签拉取时，只返回该设备提供过的书签
+            # 插件按设备标签拉取时，只返回该设备提供过的书签
             sql += (" AND EXISTS (SELECT 1 FROM bookmark_sources s2 "
                     "WHERE s2.user_id=b.user_id AND s2.url_key=b.url_key AND s2.client_id=?)")
             args.append(source_client)
@@ -1319,7 +1317,7 @@ class Store:
                                (sid, user_id)).fetchone()
         return json.loads(row["tree"]) if row else None
 
-    # ---- 快照管理（v1.3.1）----
+    # ---- 快照管理 ----
 
     def snapshot_manage(self, user_id, device=None, limit=100, offset=0):
         """管理端列表：附带设备名与体积，支持设备筛选 / 分页。"""
@@ -1389,7 +1387,7 @@ class Store:
             conn.execute("INSERT INTO logs(at,level,user_id,client_id,message) VALUES(?,?,?,?,?)",
                          (now_iso(), "WARN", user_id, client_id, "删除设备及其全部书签快照"))
 
-    # ---- 设备合并（v1.0.0）：把重复设备并回同一台 ----
+    # ---- 设备合并：把重复设备并回同一台 ----
 
     def merge_device(self, conn, user_id, source_id, target_id, device_key=None):
         """把 source 设备并入 target：备份、日志、指纹都跟着走，
@@ -1453,7 +1451,7 @@ class Store:
                           % (src["name"], dst["name"], moved["movedSnapshots"])))
         return {"ok": True, "source": source_id, "target": target_id, **moved}
 
-    # ---- 设备管理页 / 书签浏览（v1.3.0）----
+    # ---- 设备管理页 / 书签浏览 ----
 
     def device_rows(self, user_id, client_id):
         """某台设备自己同步上来的书签：路径取该设备的来源记录，
@@ -1674,7 +1672,7 @@ class Store:
 def tree_from_rows(rows):
     """按 path 重建目录树（不按设备分组），给每个叶子打上设备标记。
 
-    v1.3.0：设备管理页与「书签浏览」共用同一棵树。叶子带 id，前端据此
+    设备管理页与「书签浏览」共用同一棵树。叶子带 id，前端据此
     勾选、批量移动文件夹或打开编辑弹窗；文件夹节点只有 children。
     """
     root = {"title": "", "children": [], "_folders": {}}
@@ -1735,7 +1733,7 @@ def build_tree(rows):
 def maybe_export_share(store, user_id, username=""):
     """每次同步后自动写一份 HTML 备份，只导出当前用户自己的书签。
 
-    v1.5.0：不再读 EB_SHARE_DIR。config/resource 不声明 data-share 时
+    不读 EB_SHARE_DIR。config/resource 不声明 data-share 时
     TRIM_DATA_SHARE_PATHS 恒为空，那条分支永远走不到，留着只会误导。
     备份统一落在应用私有目录 $TRIM_PKGVAR/exports/。
     """
@@ -2573,7 +2571,7 @@ if HAS_AF_UNIX:
 def build_servers(app, host, port, gateway_socket=None, gateway_test_port=None):
     """构建所有监听通道，返回 [(server, 描述)]。
 
-    v1.5.0：TCP 8765 被其它程序占用时不再整体启动失败，而是退化为
+    TCP 8765 被其它程序占用时不整体启动失败，而是退化为
     「只走统一网关」——管理页照常打开，端口冲突原因写进 app["tcpError"]，
     由管理页的端口提醒展示（插件直连与端口映射会因此不可用）。
     """

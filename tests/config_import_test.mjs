@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* v1.4.0 插件配置一键导入 / 多候选地址自动探测专项测试。
+/* 插件地址填写 / 多候选自动探测专项测试。
  *
  *   node tests/config_import_test.mjs
  *
@@ -52,7 +52,7 @@ const {
   hasExplicitPort, withDefaultPort
 } = mod;
 
-console.log('\n— 浏览器品牌识别（v1.4.0 品牌中立） —');
+console.log('\n— 浏览器品牌识别（品牌中立） —');
 
 const UA_EDGE = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.2903.86';
@@ -96,7 +96,7 @@ check('默认设备名由品牌识别拼接（不再写死 Edge）', () => {
   assert.ok(name.startsWith(detectBrowser(navigator.userAgent || '').brand + ' · '), name);
 });
 
-console.log('\n— 手工填写地址（v1.0.0 移除粘贴解析） —');
+console.log('\n— 手工填写地址（已移除粘贴解析） —');
 
 check('DEFAULTS 含 serverUrls 数组', () => {
   assert.ok(Array.isArray(DEFAULTS.serverUrls));
@@ -187,7 +187,7 @@ check('最多只取 8 个附加候选', () => {
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {
   if (String(url).includes('/eb-api')) {
-    return new Response(JSON.stringify({ ok: true, app: 'edge-bookmarks', version: '1.4.0' }),
+    return new Response(JSON.stringify({ ok: true, app: 'edge-bookmarks', version: '1.0.0' }),
                         { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   throw new Error('network down');

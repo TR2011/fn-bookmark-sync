@@ -2,11 +2,11 @@
 # -*- coding: utf-8 -*-
 """模拟 fnOS 的 FPK 安装 / 启动 / 停止生命周期（跨平台）。
 
-重点验证 v1.4.0：
+重点覆盖：
   - 所有安装期钩子返回 0，且在「没有 Python 3」的环境下依然返回 0；
   - 安装期不在 $TRIM_PKGETC / $TRIM_PKGVAR 留下任何写入；
   - 初始化推迟到 main start：生成 config.json 与 SQLite 账号库；
-  - 不再生成 token.txt，升级时会清理 v1.0.x 遗留的令牌文件；
+  - 不再生成 token.txt，升级时会清理旧版遗留的令牌文件；
   - main status 运行中 0、未运行 3（fnOS 约定）。
 
 用 Python 的 tarfile 解包、subprocess 调 bash，避开 Windows Git Bash 下
@@ -14,6 +14,7 @@ tar -C 把盘符当远程主机名的路径问题。
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -23,7 +24,10 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-FPK = ROOT / "dist" / "fn-bookmark-sync_1.4.0_all.fpk"
+VERSION = re.search(r"^version=(.+)$",
+                    (ROOT / "fpk" / "manifest").read_text(encoding="utf-8"),
+                    re.M).group(1).strip()
+FPK = ROOT / "dist" / ("fn-bookmark-sync_%s_all.fpk" % VERSION)
 PORT = 18769
 PASSED = 0
 FAILED = 0
@@ -77,7 +81,7 @@ def main():
 
     print("— 包结构与单图标入口 —")
     manifest = (pkg / "manifest").read_text(encoding="utf-8")
-    check("manifest 版本 1.4.0", "version=1.4.0" in manifest)
+    check("manifest 版本与 fpk/manifest 一致", ("version=" + VERSION) in manifest)
     check("manifest 显示名为 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
     ui_cfg = json.loads((pkg / "ui" / "config").read_text(encoding="utf-8"))[".url"]
     check("包内桌面仅一个入口", len(ui_cfg) == 1, list(ui_cfg.keys()))
@@ -133,7 +137,7 @@ def main():
               "exit=%d %s" % (r.returncode, r.stderr.strip()[:80]) if r.returncode else "")
     check("全部钩子执行后数据目录仍为空", not any(var.iterdir()) and not any(etc.iterdir()))
 
-    # 模拟从 v1.0.x 升级：etc 里残留一个旧令牌文件
+    # 模拟从旧版升级：etc 里残留一个旧令牌文件
     (etc / "token.txt").write_text("a" * 48, encoding="utf-8")
 
     print("\n— 启动阶段（初始化全部推迟到这里） —")

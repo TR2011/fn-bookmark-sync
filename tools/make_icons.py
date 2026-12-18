@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """生成插件与 FPK 应用图标（仅依赖 Pillow，产物为 PNG）。
 
-v1.3.0 新 LOGO：圆角青绿底色 + 白色书签 + 向下的同步箭头。
+LOGO：圆角青绿底色 + 白色书签 + 向下的同步箭头。
 寓意「把收藏夹收进书签、同步到 NAS」，16px 下仍能看出书签与箭头。
 """
 from pathlib import Path

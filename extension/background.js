@@ -16,7 +16,7 @@ let suppressChanges = false;
 let busy = false;
 
 function browserVersion() {
-  // v1.4.0：品牌中立，按真实 UA 识别 Edge / Chrome / Vivaldi / Opera 等
+  // 品牌中立：按真实 UA 识别 Edge / Chrome / Vivaldi / Opera 等
   return detectBrowser(navigator.userAgent || '').label;
 }
 
@@ -140,7 +140,7 @@ async function applyIncoming(cfg, items, folderLabel) {
 }
 
 /* ------------------------------------------------------------------ */
-/* 本机历史备份还原（v1.3.0）                                          */
+/* 本机历史备份还原                                                     */
 /* 把本设备以往上传到 NAS 的快照整棵还原到浏览器，跳过已存在的网址。   */
 /* ------------------------------------------------------------------ */
 
@@ -368,7 +368,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'SAVE_STRATEGY': {
-        // v1.3.1：同步策略单独保存。不覆盖连接信息，也不要求重新填密码，
+        // 同步策略单独保存：不覆盖连接信息，也不要求重新填密码，
         // 且保存后立即重排定时任务——否则改了间隔不会生效。
         const patch = {
           autoSync: !!msg.autoSync,

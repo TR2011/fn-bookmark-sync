@@ -38,7 +38,7 @@ python3 tests/gateway_test.py        # 网关与反代前缀、静态检查、�
 node   tests/endpoint_test.mjs       # 插件端点探测、网关降级、会话失效重登与凭证复用（约 58 项）
 node   tests/config_import_test.mjs  # 配置一键导入与多候选地址自动探测（约 28 项）
 
-python3 tools/build_fpk.py           # 先生成 dist/fn-bookmark-sync_1.4.0_all.fpk
+python3 tools/build_fpk.py           # 先生成 dist/fn-bookmark-sync_1.0.0_all.fpk
 python3 tests/fpk_lifecycle_test.py  # FPK 安装/启动/停止生命周期模拟、包内资源（依赖上一步产物）
 ```
 
@@ -63,7 +63,7 @@ python3 tools/build_fpk.py --no-port-config --no-zip # 对照包（resource={}�
 bash   tools/build.sh                                # 在 NAS / Linux / WSL 上优先用官方 fnpack
 ```
 
-产物命名：`fn-bookmark-sync_1.4.0_<platform>.fpk`、`fn-bookmark-sync-extension_1.4.0.zip`。`dist/` 不忽略，发布时随仓库分发。
+产物命名：`fn-bookmark-sync_<版本>_<platform>.fpk`、`fn-bookmark-sync-extension_<版本>.zip`。`dist/` 不忽略，发布时随仓库分发。
 
 ## 四、代码风格
 

@@ -70,7 +70,7 @@ globalThis.fetch = async (url, opt = {}) => {
     if (gatewayReject && u.includes('/app/edge-bookmarks/')) {
       return resp(200, null, 'invalid token');   // 飞牛网关未登录时返回 text/plain
     }
-    return resp(200, { ok: true, app: 'edge-bookmarks', version: '1.4.0',
+    return resp(200, { ok: true, app: 'edge-bookmarks', version: '1.0.0',
                        authMode: 'username-password', needsAdminSetup: false });
   }
   if (expireOnce && opt.headers && opt.headers.Authorization === 'Bearer ' + GOOD_TOKEN) {
@@ -309,7 +309,7 @@ console.log('\n— 书签树工具 —');
     JSON.stringify(flat[0].path));
 }
 
-console.log('\n— 飞牛统一网关通道与登录态复用（v1.3.1） —');
+console.log('\n— 飞牛统一网关通道与登录态复用 —');
 {
   reset(['https://nas.example.com:9443', 'http://192.168.1.10:8765']);
   const ep = await mod.resolveEndpoint(cfg({

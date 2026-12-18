@@ -3,14 +3,14 @@
 export const DEFAULTS = {
   serverUrl: '',        // 主地址：通常是 NAS 内网 IP + 8765
   serverUrlAlt: '',     // 备用地址：外网 DDNS / 端口映射 / 域名 + 端口
-  serverUrls: [],       // v1.2.0：管理端复制的配置里附带的其余候选地址
+  serverUrls: [],       // 附加候选地址（配置里带的备用线路）
   username: '',         // 本应用在飞牛上注册的用户名
   password: '',         // 该用户的密码（仅保存在本机浏览器）
   sessionToken: '',     // 登录后由服务端签发的会话令牌
   sessionUser: '',      // 当前登录成功的用户名（用于界面展示）
   sessionExpiresAt: 0,  // 会话过期时间（毫秒时间戳）
   deviceName: '',
-  autoSync: false,      // v1.0.0：默认不自动同步，只在用户点「立即同步」时上传
+  autoSync: false,      // 默认不自动同步，只在用户点「立即同步」时上传
   intervalMinutes: 15,
   syncOnChange: false,  // 变动即同步同属自动同步，默认关闭
   pullEnabled: false,

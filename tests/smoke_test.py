@@ -4,7 +4,7 @@
 
     python tests/smoke_test.py
 
-重点验证 v1.4.0：用户名密码认证、SQLite 多用户隔离、书签自动去重、
+重点覆盖：用户名密码认证、SQLite 多用户隔离、书签自动去重、
 管理端增删改查、插件地址自动识别与配置复制。
 """
 import base64
@@ -547,7 +547,7 @@ def main():
         code, j, _ = req(port, "/api/v1/bookmarks/trash", token=admin)
         check("清空后回收站为空", len(j.get("items", [])) == 0, j.get("items"))
 
-        print("\n— v1.3.1：按设备拉取 / 快照管理 —")
+        print("\n— 按设备拉取 / 快照管理 —")
 
         # 再同步两次，凑出足够的快照用于单份 / 批量删除测试
         for _ in range(2):
@@ -611,7 +611,7 @@ def main():
         check("管理员快照数未被跨用户清空", j5.get("total") == j4.get("total"),
               (j4.get("total"), j5.get("total")))
 
-        print("\n— v1.3.2：HTML / CSV / JSON 三种导出 —")
+        print("\n— HTML / CSV / JSON 三种导出 —")
 
         # 再同步一次，确保至少有一份可导出的快照
         req(port, "/api/v1/sync", method="POST", body=payload(), token=admin)
