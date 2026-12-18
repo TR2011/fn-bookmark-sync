@@ -3,7 +3,7 @@
   "name": "Fn收藏夹同步",
   "short_name": "Fn收藏夹",
   "version": "1.0.0",
-  "description": "把 Chromium 系浏览器（Edge / Chrome / Brave / Vivaldi / Opera 等）的收藏夹同步到飞牛 OS（fnOS）NAS。连接、同步策略、运行状态、历史备份全部集成在插件面板内，默认不自动同步。",
+  "description": "把浏览器收藏夹同步到你自己的飞牛 OS（fnOS）NAS。连接、同步策略、运行状态、历史备份全部集成在插件面板内，默认不自动同步。",
   "author": "oldkevin",
   "minimum_chrome_version": "91",
   "permissions": [
