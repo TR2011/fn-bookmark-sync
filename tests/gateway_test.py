@@ -105,6 +105,12 @@ def static_checks():
           "desktop_applaunchname=fn-bookmark-sync.main" in manifest)
     check("保留 service_port 给插件直连", "service_port=8765" in manifest)
     check("未声明 install_dep_apps", "install_dep_apps" not in manifest)
+    check("manifest 介绍含插件名称与商店检索方式",
+          "desc=" in manifest and "Fn收藏夹同步" in manifest.split("desc=")[1].split("\n")[0]
+          and "Edge 加载项商店" in manifest)
+    check("manifest 介绍含 GitHub 兜底与开发者模式指引",
+          "github.com/TR2011/fn-bookmark-sync" in manifest and
+          "开发者模式" in manifest and "加载解压缩的扩展" in manifest)
 
     cmd = (ROOT / "fpk/cmd/main").read_text(encoding="utf-8")
     check("cmd/main 不再生成 token.txt", "--print-token" not in cmd)
@@ -307,9 +313,10 @@ def static_checks():
     check("插件版本门槛降到 91",
           extmanifest.get("minimum_chrome_version") == "91",
           extmanifest.get("minimum_chrome_version"))
-    check("插件描述改为 Chromium 系",
-          "Chromium 系浏览器" in extmanifest.get("description", "") and
-          "Microsoft Edge 的收藏夹" not in extmanifest.get("description", ""))
+    check("插件描述文案品牌中立（不含其他浏览器名）",
+          "浏览器收藏夹" in extmanifest.get("description", "") and
+          not any(b in extmanifest.get("description", "")
+                  for b in ("Chromium", "Edge", "Chrome", "Brave", "Vivaldi", "Opera")))
     check("插件按 UA 识别品牌（detectBrowser）",
           "export function detectBrowser(" in shared and "'Chromium 浏览器'" in shared)
     check("默认设备名不再写死 Edge",
