@@ -29,10 +29,23 @@ async function reschedule() {
   }
 }
 
+/* 收藏夹一变就同步：3 秒防抖（连续改动只发一次），并留一个 30 秒的
+   alarm 兜底——service worker 被回收时定时器可能丢，alarm 会补上。 */
+const CHANGE_DEBOUNCE_MS = 3000;
+let changeTimer = 0;
+
 async function scheduleChangeSync() {
   if (suppressChanges) return;
   const cfg = await getConfig();
   if (!cfg.syncOnChange || !isConfigured(cfg)) return;
+  clearTimeout(changeTimer);
+  changeTimer = setTimeout(async () => {
+    changeTimer = 0;
+    const cur = await getConfig();
+    if (!cur.syncOnChange || !isConfigured(cur)) return;
+    await chrome.alarms.clear(CHANGE_ALARM);
+    await syncNow('change');
+  }, CHANGE_DEBOUNCE_MS);
   chrome.alarms.create(CHANGE_ALARM, { delayInMinutes: 0.5 });
 }
 
@@ -204,11 +217,12 @@ async function syncNow(reason = 'manual') {
   await setStatus({ syncing: true });
   try {
     const cfg = await getConfig();
-    if (!isConfigured(cfg)) throw new Error('尚未配置服务器地址或用户名密码，请先打开设置页');
+    if (!isConfigured(cfg)) throw new Error('尚未配置服务器地址或用户名密码，请点浏览器工具栏的插件图标打开面板');
 
     const tree = await getSyncTree(cfg.pullFolderId);
     const payload = {
       clientId: cfg.clientId,
+      deviceKey: cfg.deviceKey,      // 重装后靠指纹认回同一台设备
       deviceName: cfg.deviceName,
       browser: browserVersion(),
       tree,
@@ -289,7 +303,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'LIST_DEVICES': {
         const cfg = await getConfig();
-        if (!isConfigured(cfg)) throw new Error('请先在设置页填写服务器地址与账号密码');
+        if (!isConfigured(cfg)) throw new Error('请先在插件面板填写服务器地址与账号密码');
         const r = await apiRequest(cfg, '/api/v1/devices');
         const items = (r.items || [])
           .filter(d => d.client_id !== cfg.clientId)   // 只列本账号的「其他」设备
@@ -300,14 +314,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
       case 'LIST_SNAPSHOTS': {
         const cfg = await getConfig();
-        if (!isConfigured(cfg)) throw new Error('请先在设置页填写服务器地址与账号密码');
+        if (!isConfigured(cfg)) throw new Error('请先在插件面板填写服务器地址与账号密码');
         const items = await listSnapshots(cfg);
         return { ok: true, items };
       }
 
       case 'RESTORE_SNAPSHOT': {
         const cfg = await getConfig();
-        if (!isConfigured(cfg)) throw new Error('请先在设置页填写服务器地址与账号密码');
+        if (!isConfigured(cfg)) throw new Error('请先在插件面板填写服务器地址与账号密码');
         const id = Number(msg.id || 0);
         if (!id) throw new Error('请选择要还原的历史备份');
         const r = await restoreSnapshot(cfg, id);
@@ -369,7 +383,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
 
       case 'RESET_CLIENT_ID': {
-        await saveConfig({ clientId: crypto.randomUUID(), pullFolderId: '' });
+        /* 老逻辑只换 clientId，现在会被设备指纹立刻认回同一台机器，
+           所以同时换一枚随机指纹，让这台浏览器真正变成新设备；
+           指纹非空时 getConfig() 不会再用硬件信息覆盖回去。 */
+        const buf = new Uint8Array(16);
+        crypto.getRandomValues(buf);
+        const freshKey = Array.from(buf)
+          .map(b => b.toString(16).padStart(2, '0')).join('');
+        await saveConfig({ clientId: crypto.randomUUID(), deviceKey: freshKey,
+                           pullFolderId: '' });
         return { ok: true };
       }
 

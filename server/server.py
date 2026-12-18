@@ -1,16 +1,25 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Fn收藏夹同步 · 飞牛 OS 服务端（v1.4.0）
+Fn收藏夹同步 · 飞牛 OS 服务端（v1.0.0）
 
 零第三方依赖，仅使用 Python 标准库（http.server / sqlite3 / hashlib）。
 
 v1.1.0 起：取消随机访问令牌，改为用户名 + 密码；多用户按 user_id 隔离。
 v1.2.0 起：
   * 书签自动去重：同一用户下按规范化网址唯一存储，跨设备重复只保留一条；
-  * 管理端可对书签增删改查（含批量删除、回收站恢复）；
-  * 「连接浏览器插件」地址由服务端按当前访问方式自动推算，界面只读展示 +
-    一键复制配置，不再需要填写反代路径 / 备用地址。
+  * 管理端可对书签增删改查（含批量删除、回收站恢复）。
+v1.0.0 起：
+  * 管理端只保存内外网地址：内网按检测结果自动填入（沿用 8765 端口），
+    外网填域名即可（不写端口 = 走 80/443 反代）；
+  * 不再生成 / 下发可粘贴的插件配置，也不再带账号——账号密码由用户在
+    浏览器插件面板里自己填；
+v1.5.0 起：
+  * 内网 / 外网地址可在管理页各填一次（config.json 的 network 段），
+    留空则继续按当前访问方式自动识别；
+  * 插件配置按「内网 → 外网 → 当前页 → 自动识别」排列候选，逐个探测、
+    哪个通就用哪个，换网络不需要改设置；
+  * 对外端口与反代给出明确提醒（TCP 8765 / FN Connect 不转发自定义端口）。
 
 三条访问通道（同一进程、同一份数据）：
     TCP 8765            浏览器插件 / 局域网直连
@@ -49,7 +58,7 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-VERSION = "1.4.0"
+VERSION = "1.0.0"
 APP_NAME = "edge-bookmarks"       # 内部标识 / 安装目录名，保持不变以兼容升级
 APP_TITLE = "Fn收藏夹同步"          # 显示名称
 AUTH_MODE = "username-password"
@@ -59,7 +68,7 @@ LEGACY_TOKEN_PATHS = {
     "/api/v1/setup/claim",
 }
 LEGACY_TOKEN_MESSAGE = ("该接口已在 v1.1.0 移除：本版本改用「用户名 + 密码」登录，"
-                        "请把浏览器插件升级到 1.4.0 并在设置页填写账号密码")
+                        "请把浏览器插件升级到 1.0.0 并在插件面板里填写账号密码")
 MAX_BODY = 32 * 1024 * 1024       # 单次同步最大 32MB
 KEEP_SNAPSHOTS = 10               # 每台设备保留的历史快照数
 SESSION_DAYS = 30                 # 登录会话有效期
@@ -132,11 +141,130 @@ def auto_prefix(raw):
     return "", raw
 
 
+# ---------------------------------------------------------------------------
+# 内外网地址（v1.5.0）：管理页可显式配置；留空则沿用自动识别
+# ---------------------------------------------------------------------------
+
+NETWORK_KEYS = ("lanUrl", "wanUrl")
+
+
+def normalize_base_url(raw):
+    """校验用户填写的内网 / 外网地址。
+
+    允许省略协议（`192.168.1.10:8765` 会补成 http://）；不接受账号密码、
+    查询串、片段与空白/引号——这些值会原样进插件配置和页面元素。
+    返回去掉末尾斜杠的规范地址，空串表示「未配置」。
+    """
+    v = str(raw or "").strip()
+    if not v:
+        return ""
+    if len(v) > 300:
+        raise ApiError(400, "地址过长（上限 300 字符）")
+    if any(c in v for c in " \t\r\n\"'<>`"):
+        raise ApiError(400, "地址不能包含空格、引号或尖括号")
+    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", v):
+        v = "http://" + v
+    parsed = urllib.parse.urlsplit(v)
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https"):
+        raise ApiError(400, "只支持 http:// 或 https:// 地址")
+    if parsed.username or parsed.password:
+        raise ApiError(400, "地址里不要带账号密码，插件用的是应用账号")
+    if parsed.query or parsed.fragment:
+        raise ApiError(400, "地址不能带 ? 查询串或 # 片段")
+    if not parsed.netloc or not HOST_RE.fullmatch(parsed.netloc):
+        raise ApiError(400, "地址格式不对，示例：http://192.168.1.10:8765")
+    path = parsed.path.rstrip("/")
+    if path and not safe_prefix(path):
+        raise ApiError(400, "路径不合法：只允许字母、数字与 - _ . ~ 组成的层级")
+    return "%s://%s%s" % (scheme, parsed.netloc, path)
+
+
+def app_network(app):
+    """取出当前生效的内外网配置（读 config，缺省全空）。"""
+    cfg = app.get("config") if isinstance(app, dict) else None
+    net = {}
+    if cfg is not None and hasattr(cfg, "network"):
+        try:
+            net = cfg.network or {}
+        except Exception:
+            net = {}
+    return {k: str(net.get(k) or "") for k in NETWORK_KEYS}
+
+
+def url_parts(url):
+    """拆出 (scheme, netloc, 端口, 路径)；端口缺省按协议补 80/443。"""
+    try:
+        p = urllib.parse.urlsplit(str(url or ""))
+    except Exception:
+        return "", "", "", ""
+    netloc = p.netloc
+    port = ""
+    if netloc.startswith("["):                      # IPv6 字面量
+        i = netloc.find("]")
+        rest = netloc[i + 1:] if i > 0 else ""
+        port = rest[1:] if rest.startswith(":") else ""
+    elif ":" in netloc:
+        _, _, port = netloc.rpartition(":")
+    if not port:
+        port = "443" if (p.scheme or "").lower() == "https" else "80"
+    return (p.scheme or "").lower(), netloc, port, p.path.rstrip("/")
+
+
+def port_hints(port, net, tcp_ok=True, tcp_error=""):
+    """对外端口与反代的提醒。界面直接逐条展示，不做二次解释。"""
+    wan = (net or {}).get("wanUrl", "")
+    lan = (net or {}).get("lanUrl", "")
+    hints = []
+    if not lan:
+        hints.append({"level": "info", "title": "内网地址按检测结果填，端口固定 %d" % port,
+                      "text": "面板已自动填入本机检测到的 http://<NAS-IP>:%d（内网同样用这个"
+                              "端口）；保存后在家直连，不依赖浏览器登录态。留空则每次按当前"
+                              "访问方式自动识别。" % port})
+    if not wan:
+        hints.append({"level": "warn", "title": "外网同步还需要一个可达地址",
+                      "text": "外网要同步，必须让服务能从公网到达：路由器把 %d 映射到本机，"
+                              "或用反代把域名转到 127.0.0.1:%d。外网地址要写全「域名 + 端口」，"
+                              "例如 https://nas.example.com:%d，端口与实际对外端口一致；"
+                              "只有走 80/443 反代才可以省端口。飞牛 FN Connect 只转发系统端口，"
+                              "不会转发 %d。" % (port, port, port, port)})
+    else:
+        _scheme, netloc, wan_port, path = url_parts(wan)
+        host_part = netloc.split("]")[-1] if netloc.startswith("[") else netloc
+        has_port = ":" in host_part
+        if path:
+            hints.append({"level": "warn", "title": "外网地址走的是反代路径 " + path,
+                          "text": "需在反代里把 %s 转发到 http://127.0.0.1:%d，并透传 Host、"
+                                  "X-Forwarded-Proto、X-Forwarded-Prefix，否则页面资源与接口会 404。"
+                                  % (path, port)})
+        elif not has_port:
+            hints.append({"level": "warn", "title": "外网地址没写端口",
+                          "text": "现在按 80/443 处理，只有走 80/443 反代时才对。直连端口映射的话"
+                                  "请把端口补上，例如 https://nas.example.com:%d；插件会同时按 "
+                                  ":8765 再试一次。" % port})
+        elif wan_port == str(port):
+            hints.append({"level": "danger", "title": "该地址把 %d 端口直接暴露到公网" % port,
+                          "text": "这种写法能用，但端口映射到公网等于把服务暴露在互联网：建议改用"
+                                  "域名 + HTTPS 反代（80/443）省掉端口，并给应用账号设强密码。"})
+        elif wan_port in ("80", "443"):
+            hints.append({"level": "ok", "title": "外网走 80/443，端口可省，看起来在反代后面",
+                          "text": "确认反代把 %s 转到 http://127.0.0.1:%d 并透传 Host 与 "
+                                  "X-Forwarded-Proto；自签证书需先在浏览器里信任一次。"
+                                  % (netloc, port)})
+        else:
+            hints.append({"level": "warn", "title": "外网端口是 %s，需与映射端口一致" % wan_port,
+                          "text": "要让这个端口可用，路由器映射或反代得把它转到 %d。" % port})
+    if not tcp_ok:
+        hints.append({"level": "danger", "title": "本机 %d 端口没有监听" % port,
+                      "text": (tcp_error or "TCP 端口可能被其它程序占用") +
+                              "。插件直连与端口映射都会失败；经统一网关的管理页仍可用。"})
+    return hints
+
+
 # fnOS 统一网关要求应用监听 ${TRIM_APPDEST}/<gatewaySocket> 这个 Unix Socket。
 # Windows 上的 Python 可能没有 AF_UNIX：此时自动降级为仅 TCP，并可用
 # --gateway-test-port 起一个标记为「网关通道」的 TCP 端口供本地回归测试。
 HAS_AF_UNIX = hasattr(socket, "AF_UNIX") and hasattr(socketserver, "ThreadingUnixStreamServer")
-
 try:
     sys.stdout.reconfigure(encoding="utf-8")
     sys.stderr.reconfigure(encoding="utf-8")
@@ -270,22 +398,17 @@ def external_origin(headers, gateway=False):
 
 
 def plugin_addresses(app, base, headers, gateway=False):
-    """根据当前请求的访问方式，列出插件可用的全部地址。
+    """列出插件可用的全部地址，按优先级排列。
 
-    v1.2.1 修正：过去在「飞牛统一网关 /app/...」下打开管理页时，会把
-    文档推荐的 /eb-api 猜测路径当成主地址显示；但多数 NAS 根本没有配置
-    这个反代（实测返回 404），用户看到的地址是错的、插件必然连不上。
-
-    现在的规则：
-    1. 主地址恒为「当前管理页的真实地址」——用户地址栏里看到什么，
-       连接界面就显示什么；不再凭空捏造任何路径。
-    2. 统一网关 /app/... 也作为候选地址：插件会带上浏览器里已登录的
-       飞牛会话 Cookie 去探测，可用即走同一域名；网关拒绝时探测失败，
-       自动降级到局域网直连，不会卡住。
-    3. /eb-api 之类的反代路径，只有「当前请求确实经由该前缀」或管理员
-       显式配置 EB_PROXY_PREFIXES 时才下发，绝不作为猜测值。
+    v1.5.0 规则：
+    1. 管理页显式配置的**内网地址**作主地址、**外网地址**作备用地址；
+    2. 都留空时退回 v1.2.1 的老行为：主地址 = 当前管理页地址；
+    3. 局域网枚举、主机名直连、显式反代前缀、网关入口继续留在候选池，
+       插件逐个探测 /api/v1/health，哪个通就用哪个——换网络不用改设置。
     """
     port = int(app.get("port", 8765))
+    net = app_network(app)
+    lan_cfg, wan_cfg = net["lanUrl"], net["wanUrl"]
     origin, hostname, hostport = external_origin(headers, gateway)
     lan = lan_addresses(port)
     direct_host = "http://%s:%d" % (hostname, port) if hostname else ""
@@ -303,76 +426,77 @@ def plugin_addresses(app, base, headers, gateway=False):
                        fwd == GATEWAY_PREFIX)
     is_direct_page = bool(origin) and not current_proxy and hostport == str(port)
 
-    if page_url:
-        primary = page_url
-        if is_gateway_page:
-            primary_label = "当前管理页地址 · 飞牛统一网关"
-        elif current_proxy:
-            primary_label = "当前管理页地址 · 反向代理路径 " + current_proxy
-        elif is_direct_page:
-            primary_label = "当前管理页地址 · 直连端口 %d" % port
-        else:
-            primary_label = "推荐地址"
-    elif lan:
-        primary, primary_label = lan[0], "局域网直连"
-    elif direct_host:
-        primary, primary_label = direct_host, "当前 NAS 主机 · 直连端口 %d" % port
+    if is_gateway_page:
+        page_label = "当前管理页地址 · 飞牛统一网关"
+    elif current_proxy:
+        page_label = "当前管理页地址 · 反向代理路径 " + current_proxy
+    elif is_direct_page:
+        page_label = "当前管理页地址 · 直连端口 %d" % port
     else:
-        primary, primary_label = origin, "当前地址"
+        page_label = "当前管理页地址"
 
-    # 候选池：插件会逐个探测 /api/v1/health，任一返回 JSON 即用
-    ordered = []
-    labels = {}
+    ordered, labels, kinds = [], {}, {}
 
-    def add(url, label):
+    def add(url, label, kind):
         u = str(url or "").rstrip("/")
         if not u or u in ordered:
             return
         ordered.append(u)
         labels[u] = label
+        kinds[u] = kind
 
-    add(primary, primary_label)
+    # 1) 显式配置最优先，其次是当前页，最后是自动枚举
+    add(lan_cfg, "内网地址 · 管理页已配置（在家时优先）", "lan")
+    add(wan_cfg, "外网地址 · 管理页已配置（在外时自动接管）", "wan")
+    add(page_url, page_label, "page")
     for u in lan:
-        add(u, "局域网直连 · 端口 %d（最稳定，无需 NAS 会话）" % port)
+        add(u, "局域网直连 · 端口 %d（无需 NAS 会话）" % port, "lan-auto")
     if direct_host:
-        add(direct_host, "当前 NAS 主机 · 直连端口 %d" % port)
+        add(direct_host, "当前 NAS 主机 · 直连端口 %d" % port, "host")
     # 只有明确配置过的反代路径才会进入候选，不再自动生成 /eb-api
     for p in proxies:
         if origin:
-            add(origin + p, "已配置反代路径 " + p)
+            add(origin + p, "已配置反代路径 " + p, "proxy")
     if is_gateway_page and origin:
-        add(origin + GATEWAY_PREFIX, "飞牛统一网关入口（复用浏览器登录态）")
+        add(origin + GATEWAY_PREFIX, "飞牛统一网关入口（复用浏览器登录态）", "gateway")
+
+    primary = ordered[0] if ordered else ""
+    primary_label = labels.get(primary, "无法识别地址")
 
     alt = ""
-    for u in ordered:
-        if u != primary:
-            alt = u
-            break
+    if wan_cfg and wan_cfg != primary:
+        alt = wan_cfg
+    else:
+        for u in ordered:
+            if u != primary:
+                alt = u
+                break
 
-    addresses = [{"url": u, "label": labels.get(u, "备用地址"),
+    addresses = [{"url": u, "label": labels.get(u, "备用地址"), "kind": kinds.get(u, ""),
                   "primary": u == primary, "alternate": u == alt}
                  for u in ordered]
+    tcp_ok = bool(app.get("tcpListening", True))
     return {"origin": origin, "primary": primary, "alternate": alt,
             "urls": ordered, "addresses": addresses, "directPort": port,
             "pageBase": base, "pageUrl": page_url,
             "gatewayUrl": (origin + GATEWAY_PREFIX) if origin else "",
             "gatewayPrefix": GATEWAY_PREFIX, "proxyPrefixes": proxies,
+            "network": net, "primaryLabel": primary_label,
+            "hints": port_hints(port, net, tcp_ok, str(app.get("tcpError", ""))),
             "isGatewayPage": bool(is_gateway_page),
             "channel": "gateway" if gateway else "direct"}
 
 
-def plugin_config(info, username=""):
-    """生成可直接粘贴进插件设置页的 JSON 配置（不含密码）。"""
-    cfg = {"serverUrl": info["primary"]}
-    if info["alternate"]:
-        cfg["serverUrlAlt"] = info["alternate"]
-    extra = [u for u in info["urls"] if u not in (info["primary"], info["alternate"])]
-    if extra:
-        cfg["serverUrls"] = extra
-    if username:
-        cfg["username"] = username
-    return {"config": cfg,
-            "configText": json.dumps(cfg, ensure_ascii=False, indent=2)}
+def plugin_config(info):
+    """历史兼容：仅描述「用哪个地址」。
+
+    v1.0.0 起管理端不再生成可复制的插件配置（账号密码由用户在插件面板自填），
+    这里只保留内部使用的地址三元组，不再产出 configText。
+    """
+    return {"serverUrl": info["primary"],
+            "serverUrlAlt": info["alternate"],
+            "serverUrls": [u for u in info["urls"]
+                           if u not in (info["primary"], info["alternate"])]}
 
 
 # ---------------------------------------------------------------------------
@@ -401,6 +525,19 @@ class Config:
         self.data.setdefault("port", 8765)
         for legacy in ("token", "claimed", "claimed_at", "claimed_from", "reset_at"):
             self.data.pop(legacy, None)
+        # 清理历史遗留或手改坏的地址，避免把非法值下发给插件
+        raw_net = self.data.get("network")
+        if not isinstance(raw_net, dict):
+            raw_net = {}
+        clean_net = {}
+        for k in NETWORK_KEYS:
+            try:
+                v = normalize_base_url(raw_net.get(k, ""))
+            except ApiError:
+                v = ""
+            if v:
+                clean_net[k] = v
+        self.data["network"] = clean_net
         self.save()
 
     def save(self):
@@ -416,6 +553,32 @@ class Config:
     @property
     def port(self):
         return int(self.data.get("port", 8765))
+
+    @property
+    def network(self):
+        """当前生效的内外网地址；非法值视为未配置。"""
+        raw = self.data.get("network")
+        if not isinstance(raw, dict):
+            raw = {}
+        out = {}
+        for k in NETWORK_KEYS:
+            try:
+                out[k] = normalize_base_url(raw.get(k, ""))
+            except ApiError:
+                out[k] = ""
+        return out
+
+    def set_network(self, patch):
+        """保存内网 / 外网地址（空串表示清空，回到自动识别）。"""
+        clean = {}
+        for k in NETWORK_KEYS:
+            if k in patch:
+                clean[k] = normalize_base_url(patch.get(k, ""))
+        net = {k: v for k, v in clean.items() if v}
+        self.data["network"] = net
+        self.data["networkUpdatedAt"] = now_iso()
+        self.save()
+        return self.network
 
 
 def is_private_ip(addr):
@@ -558,6 +721,7 @@ CREATE TABLE IF NOT EXISTS devices (
     bookmark_count INTEGER DEFAULT 0,
     revision       INTEGER DEFAULT 0,
     created_at     TEXT,
+    device_key     TEXT,
     PRIMARY KEY (user_id, client_id)
 );
 CREATE TABLE IF NOT EXISTS bookmarks (
@@ -624,6 +788,7 @@ CREATE TABLE IF NOT EXISTS devices (
     bookmark_count INTEGER DEFAULT 0,
     revision       INTEGER DEFAULT 0,
     created_at     TEXT,
+    device_key     TEXT,
     PRIMARY KEY (user_id, client_id)
 );
 CREATE TABLE IF NOT EXISTS snapshots (
@@ -701,6 +866,8 @@ class Store:
         self.db = self.dir / "bookmarks.db"
         self.lock = threading.RLock()
         self.init_schema()
+        with self.connect() as conn:      # 老库（user_version>=3）也能补设备指纹列
+            self._ensure_device_key(conn)
 
     def connect(self):
         conn = sqlite3.connect(str(self.db), timeout=15)
@@ -725,7 +892,16 @@ class Store:
                 conn.executescript(SCHEMA_V3_BASE)
             self._migrate_v3(conn)
             conn.execute("PRAGMA user_version=3")
+            self._ensure_device_key(conn)
             log("SQLite 数据库结构：v3（多用户隔离 + 网址自动去重）")
+
+    @staticmethod
+    def _ensure_device_key(conn):
+        """v1.5.2：devices 增加设备指纹列，老库就地补列。"""
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(devices)")}
+        if "device_key" not in cols:
+            conn.execute("ALTER TABLE devices ADD COLUMN device_key TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_dev_key ON devices(user_id, device_key)")
 
     @staticmethod
     def _migrate_v1(conn):
@@ -920,6 +1096,9 @@ class Store:
             raise ValueError("缺少 clientId")
         if len(client_id) > 128:
             raise ValueError("clientId 过长")
+        device_key = str(payload.get("deviceKey") or "").strip()[:64]
+        if device_key and not re.fullmatch(r"[0-9a-zA-Z_-]{6,64}", device_key):
+            device_key = ""      # 非法指纹按「没有指纹」处理，不影响同步
         name = str(payload.get("deviceName") or "未命名设备")[:120]
         browser = str(payload.get("browser") or "")[:200]
         tree = payload.get("tree")
@@ -952,18 +1131,29 @@ class Store:
             items = [it for k, it in unique.items() if k not in tombstones]
             skipped = len(unique) - len(items)
 
+            # ② 设备指纹认回：插件重装/升级换了 clientId，但机器没变，
+            #    就把老记录整体迁到新 clientId，不产生重复设备。
+            if device_key:
+                stale = conn.execute(
+                    "SELECT client_id FROM devices WHERE user_id=? AND device_key=? "
+                    "AND client_id<>?", (user_id, device_key, client_id)).fetchone()
+                if stale:
+                    self.merge_device(conn, user_id, stale["client_id"], client_id,
+                                      device_key=device_key)
+
             row = conn.execute("SELECT revision FROM devices WHERE user_id=? AND client_id=?",
                                (user_id, client_id)).fetchone()
             revision = (row["revision"] if row else 0) + 1
             ts = now_iso()
             conn.execute("""
                 INSERT INTO devices(user_id,client_id,name,browser,last_sync,
-                                    bookmark_count,revision,created_at)
-                VALUES(?,?,?,?,?,?,?,?)
+                                    bookmark_count,revision,created_at,device_key)
+                VALUES(?,?,?,?,?,?,?,?,?)
                 ON CONFLICT(user_id,client_id) DO UPDATE SET
                     name=excluded.name, browser=excluded.browser, last_sync=excluded.last_sync,
-                    bookmark_count=excluded.bookmark_count, revision=excluded.revision
-            """, (user_id, client_id, name, browser, ts, len(flat), revision, ts))
+                    bookmark_count=excluded.bookmark_count, revision=excluded.revision,
+                    device_key=COALESCE(NULLIF(excluded.device_key,''), devices.device_key)
+            """, (user_id, client_id, name, browser, ts, len(flat), revision, ts, device_key))
 
             # ② 更新这台设备提供的网址来源
             conn.execute("DELETE FROM bookmark_sources WHERE user_id=? AND client_id=?",
@@ -1022,8 +1212,17 @@ class Store:
 
     def devices(self, user_id):
         with self.connect() as conn:
-            return [dict(r) for r in conn.execute(
+            rows = [dict(r) for r in conn.execute(
                 "SELECT * FROM devices WHERE user_id=? ORDER BY last_sync DESC", (user_id,))]
+            counts = {r[0]: r[1] for r in conn.execute(
+                "SELECT client_id, COUNT(*) FROM snapshots WHERE user_id=? GROUP BY client_id",
+                (user_id,))}
+        for d in rows:
+            key = d.get("device_key") or ""
+            d["deviceKey"] = key
+            d["deviceKeyShort"] = key[:8]
+            d["snapshots"] = counts.get(d["client_id"], 0)
+        return rows
 
     def _decorate(self, rows):
         out = []
@@ -1189,6 +1388,70 @@ class Store:
                          (user_id, client_id))
             conn.execute("INSERT INTO logs(at,level,user_id,client_id,message) VALUES(?,?,?,?,?)",
                          (now_iso(), "WARN", user_id, client_id, "删除设备及其全部书签快照"))
+
+    # ---- 设备合并（v1.0.0）：把重复设备并回同一台 ----
+
+    def merge_device(self, conn, user_id, source_id, target_id, device_key=None):
+        """把 source 设备并入 target：备份、日志、指纹都跟着走，
+        书签来源重建后由 target 的下一次全量同步覆盖。调用方负责事务。
+
+        target 还不存在时（插件刚换了 clientId、记录尚未写入）就地继承
+        source 的设备信息，保证「同一台机器」只留一条记录。"""
+        if not source_id or not target_id or source_id == target_id:
+            return {"movedSnapshots": 0, "dropped": 0}
+        src = conn.execute("SELECT * FROM devices WHERE user_id=? AND client_id=?",
+                           (user_id, source_id)).fetchone()
+        if src is None:
+            return {"movedSnapshots": 0, "dropped": 0}
+        dst = conn.execute("SELECT client_id FROM devices WHERE user_id=? AND client_id=?",
+                           (user_id, target_id)).fetchone()
+        moved = conn.execute("UPDATE snapshots SET client_id=? WHERE user_id=? AND client_id=?",
+                             (target_id, user_id, source_id)).rowcount or 0
+        conn.execute("UPDATE logs SET client_id=? WHERE user_id=? AND client_id=?",
+                     (target_id, user_id, source_id))
+        conn.execute("DELETE FROM bookmark_sources WHERE user_id=? AND client_id=?",
+                     (user_id, source_id))
+        dropped = conn.execute("DELETE FROM bookmarks WHERE user_id=? AND client_id=? "
+                               "AND source='sync'", (user_id, source_id)).rowcount or 0
+        if dst is None:
+            conn.execute("""
+                INSERT INTO devices(user_id,client_id,name,browser,last_sync,
+                                    bookmark_count,revision,created_at,device_key)
+                VALUES(?,?,?,?,?,?,?,?,?)
+            """, (user_id, target_id, src["name"], src["browser"], src["last_sync"],
+                  src["bookmark_count"], src["revision"], src["created_at"],
+                  device_key or src["device_key"]))
+        elif device_key:
+            conn.execute("UPDATE devices SET device_key=? WHERE user_id=? AND client_id=? "
+                         "AND (device_key IS NULL OR device_key='')",
+                         (device_key, user_id, target_id))
+        conn.execute("DELETE FROM devices WHERE user_id=? AND client_id=? AND client_id<>?",
+                     (user_id, source_id, target_id))
+        return {"movedSnapshots": moved, "dropped": dropped}
+
+    def merge_devices(self, user_id, source_id, target_id):
+        """管理端手动合并：把 source 设备并到 target。"""
+        source_id = str(source_id or "").strip()
+        target_id = str(target_id or "").strip()
+        if not source_id or not target_id:
+            raise ValueError("缺少设备 id")
+        if source_id == target_id:
+            raise ValueError("不能合并到自己")
+        with self.lock, self.connect() as conn:
+            src = conn.execute("SELECT name FROM devices WHERE user_id=? AND client_id=?",
+                               (user_id, source_id)).fetchone()
+            if not src:
+                raise ValueError("要合并的设备不存在")
+            dst = conn.execute("SELECT name FROM devices WHERE user_id=? AND client_id=?",
+                               (user_id, target_id)).fetchone()
+            if not dst:
+                raise ValueError("目标设备不存在")
+            moved = self.merge_device(conn, user_id, source_id, target_id)
+            conn.execute("INSERT INTO logs(at,level,user_id,client_id,message) VALUES(?,?,?,?,?)",
+                         (now_iso(), "INFO", user_id, target_id,
+                          "设备合并：「%s」并入「%s」，迁移 %d 份备份"
+                          % (src["name"], dst["name"], moved["movedSnapshots"])))
+        return {"ok": True, "source": source_id, "target": target_id, **moved}
 
     # ---- 设备管理页 / 书签浏览（v1.3.0）----
 
@@ -1470,12 +1733,13 @@ def build_tree(rows):
 
 
 def maybe_export_share(store, user_id, username=""):
-    """每次同步后自动写一份 HTML 备份，只导出当前用户自己的书签。"""
-    targets = []
-    share = os.environ.get("EB_SHARE_DIR", "").strip()
-    if share:
-        targets.append(Path(share))
-    targets.append(Path(store.dir) / "exports")
+    """每次同步后自动写一份 HTML 备份，只导出当前用户自己的书签。
+
+    v1.5.0：不再读 EB_SHARE_DIR。config/resource 不声明 data-share 时
+    TRIM_DATA_SHARE_PATHS 恒为空，那条分支永远走不到，留着只会误导。
+    备份统一落在应用私有目录 $TRIM_PKGVAR/exports/。
+    """
+    targets = [Path(store.dir) / "exports"]
     try:
         data = netscape_html(store.all_bookmarks(user_id))
     except Exception as exc:
@@ -1720,23 +1984,48 @@ class Handler(BaseHTTPRequestHandler):
         return plugin_addresses(self.app, base, self.headers,
                                 getattr(self.server, "gateway", False))
 
-    def _plugin_payload(self, base, username=""):
+    def _plugin_payload(self, base, user=None):
         info = self._plugin_info(base)
-        cfg = plugin_config(info, username)
+        cfg = plugin_config(info)
+        can_edit = bool(user and user.get("role") == "admin")
+        direct_port = int(self.app.get("port", 8765))
+        detected_lan = lan_addresses(direct_port)
         return {"ok": True, "app": APP_NAME, "title": APP_TITLE,
-                "version": VERSION, "username": username,
+                "version": VERSION,
                 "serverUrl": info["primary"], "serverUrlAlt": info["alternate"],
                 "serverUrls": info["urls"], "addresses": info["addresses"],
-                "config": cfg["config"], "configText": cfg["configText"],
+                "config": cfg,
                 "pageOrigin": info["origin"], "pageBase": info["pageBase"],
                 "pageUrl": info["pageUrl"], "gatewayUrl": info["gatewayUrl"],
                 "isGatewayPage": info["isGatewayPage"],
                 "channel": info["channel"], "gatewayPrefix": info["gatewayPrefix"],
                 "proxyPrefixes": info["proxyPrefixes"], "directPort": info["directPort"],
-                "autoDetected": True,
-                "hint": "主地址就是当前管理页地址，界面无需填写；插件会自动逐个探测，"
-                        "任一可达即可。经飞牛统一网关访问时会复用浏览器登录态，"
-                        "失败则自动切换到局域网直连。密码不会包含在下发的配置中。"}
+                "detectedLan": (detected_lan[0] if detected_lan else ""),
+                "network": info["network"], "hints": info["hints"],
+                "canEdit": can_edit,
+                "tcpListening": bool(self.app.get("tcpListening", True)),
+                "tcpError": self.app.get("tcpError", ""),
+                "autoDetected": not (info["network"]["lanUrl"] or info["network"]["wanUrl"]),
+                "hint": "内网地址按检测结果自动填好（含端口 %d）；外网地址填「域名 + 端口」，"
+                        "只有走 80/443 反代时才可省端口。账号密码由用户在插件面板里自己填，"
+                        "这里不保存也不下发。" % direct_port}
+
+    def _network_payload(self, base, user=None):
+        """内外网地址 + 自动识别结果 + 端口/反代提醒。"""
+        info = self._plugin_info(base)
+        port = int(self.app.get("port", 8765))
+        tcp_ok = bool(self.app.get("tcpListening", True))
+        return {"ok": True,
+                "network": info["network"],
+                "detected": {"pageUrl": info["pageUrl"],
+                             "origin": info["origin"],
+                             "lan": lan_addresses(port),
+                             "gatewayUrl": info["gatewayUrl"],
+                             "directPort": port,
+                             "tcpListening": tcp_ok,
+                             "tcpError": self.app.get("tcpError", "")},
+                "hints": info["hints"],
+                "canEdit": bool(user and user.get("role") == "admin")}
 
     def _setup_state(self, base):
         store = self.app["store"]
@@ -1780,6 +2069,8 @@ class Handler(BaseHTTPRequestHandler):
                                "needsAdminSetup": store.user_count() == 0,
                                "time": now_iso(), "base": base,
                                "channel": "gateway" if self.server.gateway else "direct",
+                               "directPort": int(self.app.get("port", 8765)),
+                               "tcpListening": bool(self.app.get("tcpListening", True)),
                                "prefixes": configured_prefixes()})
 
         if path == "/api/v1/setup/state":
@@ -1801,7 +2092,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True, "user": public_user(user)})
 
             if path == "/api/v1/plugin-config":
-                return self._json(self._plugin_payload(base, user["username"]))
+                return self._json(self._plugin_payload(base, user))
+
+            if path == "/api/v1/network":
+                return self._json(self._network_payload(base, user))
 
             if path == "/api/v1/status":
                 return self._json({"ok": True, **store.status(uid)})
@@ -2040,6 +2334,15 @@ class Handler(BaseHTTPRequestHandler):
                 store.add_log("INFO", "新增用户 %s" % created["username"], user_id=uid)
                 return self._json({"ok": True, "user": created})
 
+            if path == "/api/v1/network":
+                if user["role"] != "admin":
+                    return self._error(403, "需要管理员权限")
+                self.app["config"].set_network(body)
+                store.add_log("INFO", "更新内外网地址", user_id=uid)
+                payload = self._network_payload(base, user)
+                payload["saved"] = True
+                return self._json(payload)
+
             if path == "/api/v1/users/password":
                 if user["role"] != "admin":
                     return self._error(403, "需要管理员权限")
@@ -2101,6 +2404,14 @@ class Handler(BaseHTTPRequestHandler):
                     rows = store.all_bookmarks(uid, exclude_client=str(body.get("clientId") or ""))
                     resp["incoming"] = {"total": len(rows), "items": rows}
                 return self._json(resp)
+
+            if path == "/api/v1/devices/merge":
+                try:
+                    r = store.merge_devices(uid, body.get("from") or body.get("source"),
+                                            body.get("to") or body.get("target"))
+                except ValueError as exc:
+                    return self._error(400, str(exc))
+                return self._json(r)
 
             return self._error(404, "接口不存在")
         except ApiError as exc:
@@ -2260,9 +2571,22 @@ if HAS_AF_UNIX:
 
 
 def build_servers(app, host, port, gateway_socket=None, gateway_test_port=None):
-    """构建所有监听通道，返回 [(server, 描述)]。TCP 直连恒为第一个。"""
-    servers = [(DirectServer((host, port), Handler, app=app, gateway=False),
-                "TCP 直连 %s:%d" % (host, port))]
+    """构建所有监听通道，返回 [(server, 描述)]。
+
+    v1.5.0：TCP 8765 被其它程序占用时不再整体启动失败，而是退化为
+    「只走统一网关」——管理页照常打开，端口冲突原因写进 app["tcpError"]，
+    由管理页的端口提醒展示（插件直连与端口映射会因此不可用）。
+    """
+    servers = []
+    try:
+        servers.append((DirectServer((host, port), Handler, app=app, gateway=False),
+                        "TCP 直连 %s:%d" % (host, port)))
+        app["tcpListening"] = True
+        app["tcpError"] = ""
+    except OSError as exc:
+        app["tcpListening"] = False
+        app["tcpError"] = "端口 %d 无法监听：%s" % (port, exc)
+        log("警告：%s（插件直连不可用；经统一网关的管理页仍可正常打开）" % app["tcpError"])
 
     if gateway_socket:
         if not HAS_AF_UNIX:
@@ -2280,9 +2604,12 @@ def build_servers(app, host, port, gateway_socket=None, gateway_test_port=None):
             servers.append((srv, "Unix Socket %s" % p))
 
     if gateway_test_port:
-        servers.append((GatewayTcpServer((host, int(gateway_test_port)), Handler,
-                                         app=app, gateway=True),
-                        "TCP 网关模拟 %s:%s" % (host, gateway_test_port)))
+        try:
+            servers.append((GatewayTcpServer((host, int(gateway_test_port)), Handler,
+                                             app=app, gateway=True),
+                            "TCP 网关模拟 %s:%s" % (host, gateway_test_port)))
+        except OSError as exc:
+            log("警告：网关模拟端口 %s 无法监听：%s" % (gateway_test_port, exc))
     return servers
 
 
@@ -2315,13 +2642,22 @@ def main():
         log("警告：未找到 Web 界面 %s" % web)
 
     app = {"config": config, "store": store, "web": web, "version": VERSION,
-           "port": args.port, "gatewaySocket": args.gateway_socket}
+           "port": args.port, "gatewaySocket": args.gateway_socket,
+           "tcpListening": True, "tcpError": ""}
     servers = build_servers(app, args.host, args.port,
                             args.gateway_socket, args.gateway_test_port)
+    if not servers:
+        raise SystemExit("没有可用的监听通道：TCP %d 失败且未配置统一网关 Socket" % args.port)
     log("%s v%s 已启动（认证方式：%s，书签自动去重已开启）"
         % (APP_TITLE, VERSION, AUTH_MODE))
     for _srv, label in servers:
         log("监听通道：%s" % label)
+    net = config.network
+    if net.get("lanUrl") or net.get("wanUrl"):
+        log("内外网地址：内网 %s / 外网 %s"
+            % (net.get("lanUrl") or "自动识别", net.get("wanUrl") or "未配置"))
+    else:
+        log("内外网地址：未配置（按当前访问方式自动识别，可在管理页填写）")
     if app["gatewaySocket"] and HAS_AF_UNIX:
         log("统一网关前缀：%s（内外网均通过飞牛当前域名访问）" % GATEWAY_PREFIX)
     log("数据目录：%s" % Path(args.data).resolve())

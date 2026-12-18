@@ -1,15 +1,27 @@
+/* Fn收藏夹同步 · 插件面板（v1.0.0）
+   连接、同步策略、运行状态、历史备份、其他设备拉取全部收在这一个面板里，
+   不再打开独立的设置页；所有控件一屏可见，没有下拉菜单。 */
+
 import {
-  getConfig, normalizeServerUrl, endpointLabel,
+  getConfig, normalizeServerUrl, endpointLabel, isConfigured, hasExplicitPort,
   countBookmarks, getSyncTree
 } from './shared.js';
 
 const $ = id => document.getElementById(id);
-document.getElementById('version').textContent = 'v' + chrome.runtime.getManifest().version;
+$('version').textContent = 'v' + chrome.runtime.getManifest().version;
 
-let currentConfig = null;
+let cfg = null;
+let snapId = 0;
+let pullDevice = '';          // '' = 全部设备
 let snapshotsLoaded = false;
 let devicesLoaded = false;
-let pullDevice = '';       // '' = 全部设备
+let strategyTouchedAt = 0;    // 防止启动期 refresh() 覆盖刚改的策略
+
+/* 用户正在编辑的连接字段不被后台刷新覆盖 */
+const dirty = { conn: false };
+['serverUrl', 'serverUrlAlt', 'username', 'password', 'deviceName'].forEach(id => {
+  $(id).addEventListener('input', () => { dirty.conn = true; });
+});
 
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
@@ -33,43 +45,216 @@ function send(msg) {
   });
 }
 
+function notice(text, bad) {
+  const el = $('notice');
+  el.textContent = text || '';
+  el.className = 'notice' + (bad ? ' bad' : '') + (text ? '' : ' hidden');
+  if (text) {
+    clearTimeout(el._t);
+    el._t = setTimeout(() => { el.className = 'notice hidden'; }, bad ? 20000 : 4000);
+  }
+}
+
 function setState(kind, text) {
-  const el = $('stateBadge');
-  el.className = 'state ' + kind;
+  $('stateBadge').className = 'state ' + kind;
   $('stateText').textContent = text;
 }
 
+function showOk(text) {
+  $('okBox').textContent = text;
+  $('okBox').classList.remove('hidden');
+  $('errorBox').classList.add('hidden');
+}
+
+function showError(text) {
+  $('errorBox').textContent = text;
+  $('errorBox').classList.remove('hidden');
+  $('okBox').classList.add('hidden');
+}
+
+/* ------------------------------------------------------------------ */
+/* 同步策略                                                            */
+/* ------------------------------------------------------------------ */
+
+function strategyState(text, kind) {
+  const el = $('strategyState');
+  el.textContent = text;
+  el.className = 'save-state' + (kind ? ' ' + kind : '');
+}
+
+function collectStrategy() {
+  return {
+    autoSync: $('autoSync').checked,
+    intervalMinutes: Number($('interval').value) || 15,
+    syncOnChange: $('syncOnChange').checked,
+    pullEnabled: $('pullEnabled').checked
+  };
+}
+
+function markInterval(min) {
+  const v = String(min);
+  $('interval').value = v;
+  document.querySelectorAll('#intervalSeg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.min === v);
+  });
+}
+
+async function saveStrategy(auto) {
+  const data = collectStrategy();
+  strategyState('正在保存…');
+  const r = await send({ type: 'SAVE_STRATEGY', ...data });
+  if (!r.ok) {
+    strategyState('保存失败：' + r.error, 'bad');
+    return false;
+  }
+  cfg = { ...(cfg || {}), ...data };
+  strategyState(auto ? '✓ 已自动保存' : '✓ 策略已保存', 'ok');
+  return true;
+}
+
+['autoSync', 'syncOnChange', 'pullEnabled'].forEach(id => {
+  $(id).addEventListener('change', () => {
+    strategyTouchedAt = Date.now();
+    saveStrategy(true);
+  });
+});
+
+$('intervalSeg').addEventListener('click', e => {
+  const b = e.target.closest('button[data-min]');
+  if (!b) return;
+  if (b.classList.contains('active')) return;
+  markInterval(b.dataset.min);
+  strategyTouchedAt = Date.now();
+  saveStrategy(true);
+});
+
+/* ------------------------------------------------------------------ */
+/* 连接配置                                                            */
+/* ------------------------------------------------------------------ */
+
+function fill(c) {
+  cfg = c;
+  if (!dirty.conn) {
+    $('serverUrl').value = c.serverUrl || '';
+    $('serverUrlAlt').value = c.serverUrlAlt || '';
+    $('username').value = c.username || '';
+    $('password').value = c.password || '';
+    $('deviceName').value = c.deviceName || '';
+    $('deviceHint').textContent = c.deviceKey
+      ? '指纹 ' + c.deviceKey.slice(0, 8) + ' · 重装也认回'
+      : '与本浏览器绑定';
+  }
+  if (Date.now() - strategyTouchedAt > 3000) {
+    $('autoSync').checked = !!c.autoSync;
+    $('syncOnChange').checked = !!c.syncOnChange;
+    $('pullEnabled').checked = !!c.pullEnabled;
+    markInterval(c.intervalMinutes || 15);
+  }
+}
+
+function collectConnection() {
+  return {
+    serverUrl: normalizeServerUrl($('serverUrl').value),
+    serverUrlAlt: normalizeServerUrl($('serverUrlAlt').value),
+    serverUrls: (cfg && Array.isArray(cfg.serverUrls)) ? cfg.serverUrls : [],
+    username: $('username').value.trim(),
+    password: $('password').value,
+    deviceName: $('deviceName').value.trim()
+  };
+}
+
+$('togglePassword').addEventListener('click', () => {
+  const el = $('password');
+  el.type = el.type === 'password' ? 'text' : 'password';
+  $('togglePassword').textContent = el.type === 'password' ? '显示' : '隐藏';
+});
+
+$('testBtn').addEventListener('click', async () => {
+  const data = collectConnection();
+  const btn = $('testBtn');
+  btn.disabled = true;
+  btn.textContent = '测试中…';
+  const r = await send({ type: 'TEST_CONNECTION', config: data });
+  btn.disabled = false;
+  btn.textContent = '测试连接';
+  notice(r.ok
+    ? '连接成功 · ' + (r.channelLabel || '主地址') +
+      (r.usedBase ? '（' + r.usedBase + '）' : '') +
+      ' · 账号 ' + (r.user || data.username) + ' · 服务端 v' + (r.version || '')
+    : '连接失败：\n' + r.error, !r.ok);
+  if (r.ok) await render();
+});
+
+$('saveBtn').addEventListener('click', async () => {
+  const data = collectConnection();
+  if (!data.serverUrl && !data.serverUrlAlt) {
+    return notice('请至少填一个地址：内网（含 8765 端口）或外网域名', true);
+  }
+  if (!data.username) return notice('请填写应用账号', true);
+  if (!data.password) return notice('请填写密码', true);
+  const btn = $('saveBtn');
+  btn.disabled = true;
+  btn.textContent = '保存中…';
+  const r = await send({ type: 'SAVE_CONFIG', config: data });
+  if (!r.ok) {
+    btn.disabled = false;
+    btn.textContent = '保存并同步';
+    return notice('保存失败：' + r.error, true);
+  }
+  dirty.conn = false;
+  await render();
+  btn.textContent = '同步中…';
+  const s = await send({ type: 'SYNC_NOW', reason: 'manual' });
+  btn.disabled = false;
+  btn.textContent = '保存并同步';
+  await render(true);
+  if (!s.ok) return showError('同步失败：' + s.error);
+  showOk('已保存并同步 ' + s.bookmarkCount + ' 条书签' +
+    (s.pulled ? '，导入 ' + s.pulled + ' 条' : '') +
+    (data.serverUrlAlt && !hasExplicitPort(data.serverUrlAlt)
+      ? '（外网地址没写端口，已按 8765 一起探测）' : ''));
+});
+
+/* ------------------------------------------------------------------ */
+/* 状态 / 历史备份 / 其他设备                                          */
+/* ------------------------------------------------------------------ */
+
 async function loadSnapshots(force) {
   if (snapshotsLoaded && !force) return;
-  const sel = $('snapSelect');
+  const box = $('snapChips');
   const r = await send({ type: 'LIST_SNAPSHOTS' });
   if (!r.ok) {
-    sel.innerHTML = '<option value="">历史备份不可用</option>';
+    box.innerHTML = '<span class="chip muted-chip">备份不可用</span>';
     $('restoreBtn').disabled = true;
     return;
   }
   snapshotsLoaded = true;
   const items = r.items || [];
-  sel.innerHTML = items.length
-    ? items.map(s => '<option value="' + s.id + '">' +
-        fmt(s.created_at) + ' · ' + s.count + ' 条</option>').join('')
-    : '<option value="">暂无历史备份</option>';
-  $('restoreBtn').disabled = !items.length;
+  if (!items.length) {
+    snapId = 0;
+    box.innerHTML = '<span class="chip muted-chip">暂无备份</span>';
+    $('restoreBtn').disabled = true;
+    return;
+  }
+  if (!items.some(s => s.id === snapId)) snapId = items[0].id;
+  box.innerHTML = items.map(s =>
+    '<button type="button" class="chip' + (s.id === snapId ? ' active' : '') +
+      '" data-snap="' + s.id + '" title="' + esc(s.created_at) + '">' +
+      esc(fmt(s.created_at).replace('今天 ', '')) +
+      '<small>' + s.count + '</small></button>').join('');
+  $('restoreBtn').disabled = false;
 }
 
-/** 拉取设备标签：只列本账号下的「其他」设备，chip 样式与管理端一致。 */
 async function loadPullDevices(force) {
   if (devicesLoaded && !force) return;
   const box = $('pullDevices');
   const r = await send({ type: 'LIST_DEVICES' });
   if (!r.ok) {
-    box.innerHTML = '<span class="chip muted-chip">设备列表不可用</span>';
-    $('pullDeviceCount').textContent = '';
+    box.innerHTML = '<span class="chip muted-chip">设备不可用</span>';
     return;
   }
   devicesLoaded = true;
   const items = r.items || [];
-  $('pullDeviceCount').textContent = items.length ? items.length + ' 台可选' : '暂无其他设备';
   if (pullDevice && !items.some(d => d.clientId === pullDevice)) pullDevice = '';
   box.innerHTML =
     '<button type="button" class="chip' + (pullDevice === '' ? ' active' : '') +
@@ -78,85 +263,56 @@ async function loadPullDevices(force) {
       '<button type="button" class="chip' + (pullDevice === d.clientId ? ' active' : '') +
         '" data-device="' + esc(d.clientId) + '" data-name="' + esc(d.name) +
         '" title="' + esc(d.name) + ' · ' + esc(d.lastSync || '未同步') + '">' +
-        esc(d.name) + ' <small>' + d.count + '</small></button>').join('');
+        esc(d.name) + '<small>' + d.count + '</small></button>').join('');
+  $('pullBtn').disabled = !isConfigured(cfg);
 }
 
-async function render() {
+async function render(forceLists) {
   const res = await send({ type: 'GET_STATUS' });
   if (!res.ok) { setState('bad', '异常'); return; }
   const { status, configured, config } = res;
-  currentConfig = config;
+  cfg = config;
+  fill(config);
+
   $('userTag').textContent = status.sessionUser || (configured ? '未登录' : '未配置');
-  $('setupHint').classList.toggle('hidden', configured);
-  $('syncBtn').disabled = !configured;
-  $('webBtn').disabled = !configured;
-  $('pullBtn').disabled = !configured;
-  $('lastSync').textContent = status.lastSync ? '上次 ' + fmt(status.lastSync) : '尚未同步';
-
-  const ch = $('channelTag');
-  if (status.activeEndpoint) {
-    ch.textContent = (status.activeKind === 'alternate' ? '备用' : '主地址') +
-      ' · ' + status.activeEndpoint.replace(/^https?:\/\//, '');
-    ch.title = endpointLabel(status.activeKind) + ' · ' + status.activeEndpoint;
-    ch.classList.remove('hidden');
-  } else {
-    ch.classList.add('hidden');
-  }
-
+  $('lastSync').textContent = status.lastSync ? fmt(status.lastSync) : '尚未同步';
   $('cloudCount').textContent = status.serverTotal != null ? status.serverTotal : '—';
   $('deviceCount').textContent = status.serverDevices != null ? status.serverDevices : '—';
 
-  if (status.syncing) {
-    setState('busy', '同步中…');
-    $('syncBtn').textContent = '同步中…';
-    $('syncBtn').disabled = true;
+  const ch = $('channelTag');
+  if (status.activeEndpoint) {
+    ch.textContent = (status.activeKind === 'alternate' ? '外网 · ' : '内网 · ') +
+      status.activeEndpoint.replace(/^https?:\/\//, '');
+    ch.title = endpointLabel(status.activeKind) + ' · ' + status.activeEndpoint;
   } else {
-    $('syncBtn').textContent = '立即同步';
-    $('syncBtn').disabled = !configured;
-    if (!configured) setState('idle', '未连接');
-    else if (status.lastError) setState('bad', '同步失败');
-    else if (status.lastSync) setState('good', '已同步');
-    else setState('idle', '待首次同步');
+    ch.textContent = configured ? '待探测' : '—';
+    ch.title = '';
   }
 
-  const err = $('errorBox');
-  err.classList.toggle('hidden', !status.lastError);
-  err.textContent = status.lastError || '';
-  $('okBox').classList.add('hidden');
+  $('syncBtn').disabled = !configured || !!status.syncing;
+  $('webBtn').disabled = !configured;
+  $('pullBtn').disabled = !configured;
+  $('syncBtn').textContent = status.syncing ? '同步中…' : '立即同步';
+
+  if (!configured) setState('idle', '未连接');
+  else if (status.syncing) setState('busy', '同步中…');
+  else if (status.lastError) setState('bad', '同步失败');
+  else if (status.lastSync) setState('good', '已同步');
+  else setState('idle', '待首次同步');
+
+  $('errorBox').classList.toggle('hidden', !status.lastError);
+  $('errorBox').textContent = status.lastError || '';
 
   try {
-    const tree = await getSyncTree(config.pullFolderId);
-    $('localCount').textContent = countBookmarks(tree);
+    $('localCount').textContent = countBookmarks(await getSyncTree(config.pullFolderId));
   } catch (e) {
     $('localCount').textContent = '—';
   }
 
-  const hint = $('pullHint');
-  if (status.lastPullCount) {
-    hint.textContent = '上次拉取导入 ' + status.lastPullCount + ' 条（' + fmt(status.lastPullAt) + '）';
-    hint.classList.remove('hidden');
-  } else {
-    hint.classList.add('hidden');
-  }
-
   if (configured) {
-    loadSnapshots(false);
-    loadPullDevices(false);
+    loadSnapshots(!!forceLists);
+    loadPullDevices(!!forceLists);
   }
-}
-
-function showOk(text) {
-  const el = $('okBox');
-  el.textContent = text;
-  el.classList.remove('hidden');
-  $('errorBox').classList.add('hidden');
-}
-
-function showError(text) {
-  const el = $('errorBox');
-  el.textContent = text;
-  el.classList.remove('hidden');
-  $('okBox').classList.add('hidden');
 }
 
 $('syncBtn').addEventListener('click', async () => {
@@ -167,30 +323,41 @@ $('syncBtn').addEventListener('click', async () => {
   const r = await send({ type: 'SYNC_NOW', reason: 'manual' });
   if (r.ok === false) {
     await render();
-    showError(r.error);
-    return;
+    return showError('同步失败：' + r.error);
   }
   if (r.skipped) return;
-  await loadSnapshots(true);     // 刚同步会产生一份新快照
-  await loadPullDevices(true);   // 云端设备列表可能新增
-  await render();
-  showOk('同步完成 · ' + r.bookmarkCount + ' 条书签已上传' + (r.pulled ? '，导入 ' + r.pulled + ' 条' : ''));
-  setState('good', '已同步');
+  await render(true);
+  showOk('已上传 ' + r.bookmarkCount + ' 条书签' + (r.pulled ? '，导入 ' + r.pulled + ' 条' : ''));
+});
+
+$('refreshBtn').addEventListener('click', async () => {
+  dirty.conn = false;
+  await render(true);
+  notice('已刷新');
+});
+
+$('snapChips').addEventListener('click', e => {
+  const b = e.target.closest('.chip[data-snap]');
+  if (!b) return;
+  snapId = Number(b.dataset.snap);
+  $('snapChips').querySelectorAll('.chip').forEach(x =>
+    x.classList.toggle('active', Number(x.dataset.snap) === snapId));
 });
 
 $('restoreBtn').addEventListener('click', async () => {
-  const id = $('snapSelect').value;
-  if (!id) { showError('请先选择一份历史备份'); return; }
-  $('restoreBtn').disabled = true;
-  $('restoreBtn').textContent = '还原中…';
-  const r = await send({ type: 'RESTORE_SNAPSHOT', id: Number(id) });
-  $('restoreBtn').disabled = false;
-  $('restoreBtn').textContent = '一键拉回';
+  if (!snapId) return showError('请先选一份历史备份');
+  const btn = $('restoreBtn');
+  btn.disabled = true;
+  btn.textContent = '还原中…';
+  const r = await send({ type: 'RESTORE_SNAPSHOT', id: snapId });
+  btn.disabled = false;
+  btn.textContent = '拉回';
   if (!r.ok) return showError('还原失败：' + r.error);
-  await render();
+  await render(true);
   showOk(r.imported
-    ? '已还原 ' + r.imported + ' 条到「' + r.folder + '」' + (r.skipped ? '，跳过 ' + r.skipped + ' 条已存在' : '')
-    : '这份备份里的网址都已存在，无需导入');
+    ? '已还原 ' + r.imported + ' 条到「' + r.folder + '」' +
+      (r.skipped ? '，跳过 ' + r.skipped + ' 条已存在' : '')
+    : '这份备份里的网址都已存在');
 });
 
 $('pullDevices').addEventListener('click', e => {
@@ -203,29 +370,30 @@ $('pullDevices').addEventListener('click', e => {
 
 $('pullBtn').addEventListener('click', async () => {
   const active = $('pullDevices').querySelector('.chip.active');
-  const label = pullDevice
-    ? (active ? (active.dataset.name || '所选设备') : '所选设备')
-    : '全部设备';
-  $('pullBtn').disabled = true;
-  $('pullBtn').textContent = '拉取中…';
+  const label = pullDevice ? (active ? (active.dataset.name || '所选设备') : '所选设备') : '全部设备';
+  const btn = $('pullBtn');
+  btn.disabled = true;
+  btn.textContent = '拉取中…';
   const r = await send({ type: 'PULL_NOW', clientId: pullDevice });
-  $('pullBtn').disabled = false;
-  $('pullBtn').textContent = '拉取所选设备';
-  if (!r.ok) return showError(r.error);
-  await render();
+  btn.disabled = false;
+  btn.textContent = '拉取';
+  if (!r.ok) return showError('拉取失败：' + r.error);
+  await render(true);
   showOk(r.pulled
     ? '已从「' + label + '」导入 ' + r.pulled + ' 条书签'
-    : '「' + label + '」没有新书签需要导入');
+    : '「' + label + '」没有新书签');
 });
 
-function openOptions() { chrome.runtime.openOptionsPage(); }
-$('settingsBtn').addEventListener('click', openOptions);
-$('optionsLink').addEventListener('click', openOptions);
-$('setupBtn').addEventListener('click', openOptions);
+$('resetBtn').addEventListener('click', async () => {
+  if (!confirm('重置后本机将被当成一台全新设备，旧设备的备份仍保留在 NAS 上，确定继续？')) return;
+  await send({ type: 'RESET_CLIENT_ID' });
+  await render(true);
+  notice('已重置为新设备');
+});
 
 $('webBtn').addEventListener('click', async () => {
-  const cfg = currentConfig || await getConfig();
-  const url = normalizeServerUrl(cfg.activeEndpoint || cfg.serverUrl);
+  const c = cfg || await getConfig();
+  const url = normalizeServerUrl(c.activeEndpoint || c.serverUrl || c.serverUrlAlt);
   if (url) chrome.tabs.create({ url });
 });
 

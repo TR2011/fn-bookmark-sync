@@ -1,16 +1,8 @@
 # Fn收藏夹同步 · HTTP API
 
-版本：`v1.4.0` · 编码：UTF-8 · 数据格式：JSON · 存储：SQLite（`bookmarks.db`）
+版本：`v1.0.0` · 编码：UTF-8 · 数据格式：JSON · 存储：SQLite（`bookmarks.db`）
 
-> **v1.4.0 变更**：界面现代化 + 代码精简 + 开源发布，开发者统一为 **oldkevin**。**接口、字段、鉴权、导出格式全部不变**，与 v1.3.x 完全兼容。
->
-> **v1.3.3 变更**：仅品牌与兼容性层面——插件按 UA 识别浏览器品牌、`minimum_chrome_version` 降到 91、界面与文档文案统一为「Chromium 系浏览器」。
->
-> **v1.3.2 新增**：导出全面支持 **HTML / CSV / JSON** 三种通用格式——`GET /api/v1/export?format=html|csv|json` 新增 `csv`，`GET /api/v1/snapshot?id=&format=html|csv|json` 可按格式下载单份历史快照（不带 `format` 仍是原来的预览 JSON）。
->
-> **v1.3.1 新增**：`GET /api/v1/snapshots/manage`、`DELETE /api/v1/snapshot`、`GET /api/v1/incoming?device=`。
->
-> **v1.3.0 新增**：`GET /api/v1/devices/tree`、`GET /api/v1/browse`、`POST /api/v1/bookmarks/batch`、`DELETE /api/v1/bookmarks/trash?all=1`。
+> **v1.0.0**：首个正式版，开发者 **oldkevin**。含内外网地址配置（`GET/POST /api/v1/network`）、设备指纹与设备合并（`POST /api/v1/devices/merge`）、端口与反代提醒、快照与导出接口。
 
 服务端提供三个基址，路由与数据完全一致：
 
@@ -28,7 +20,7 @@
 
 ## 1. 鉴权：用户名 + 密码
 
-自 v1.1.0 起**不再有随机访问令牌**。账号、密码哈希、会话都存在 SQLite 里。密码用 **PBKDF2-HMAC-SHA256 加盐迭代**（120000 轮）存储，不保存明文。
+自 v1.0.0 起**不再有随机访问令牌**。账号、密码哈希、会话都存在 SQLite 里。密码用 **PBKDF2-HMAC-SHA256 加盐迭代**（120000 轮）存储，不保存明文。
 
 1. 首次调用 `POST /api/v1/setup/register` 注册管理员（仅当用户表为空时可用）。
 2. 之后用 `POST /api/v1/auth/login` 换取会话令牌（有效期 **30 天**）。
@@ -56,7 +48,7 @@
 ```json
 {
   "ok": true, "app": "edge-bookmarks", "title": "Fn收藏夹同步",
-  "version": "1.4.0", "authMode": "username-password",
+  "version": "1.0.0", "authMode": "username-password",
   "needsAdminSetup": false, "time": "2026-11-25T09:00:00+08:00",
   "base": "/eb-api/", "channel": "direct",
   "prefixes": ["/app/edge-bookmarks", "/eb-api"]
@@ -67,7 +59,7 @@
 
 ```json
 {
-  "ok": true, "title": "Fn收藏夹同步", "version": "1.4.0",
+  "ok": true, "title": "Fn收藏夹同步", "version": "1.0.0",
   "needsAdminSetup": false, "userCount": 2,
   "gatewayAuth": true, "gatewayUser": "admin",
   "gatewayPrefix": "/app/edge-bookmarks", "proxyPrefixes": ["/app/edge-bookmarks"],
@@ -113,32 +105,30 @@
 
 ---
 
-## 4. 插件配置自动识别
+## 4. 插件地址与内外网配置
 
 ### GET `/api/v1/plugin-config` · 需登录
 
-管理端「连接浏览器插件」卡片的数据来源。地址由服务端根据当前请求自动推算，界面只读，不需要任何输入框。
+管理端「连接浏览器插件」卡片的数据来源。地址按「**配置的内网地址 → 配置的外网地址 → 当前管理页地址 → 局域网自动枚举**」排列；未配置时与旧版一致（主地址即当前管理页地址）。
 
-以下示例对应「从 `https://nas.example.com:9443/app/edge-bookmarks` 打开管理页、且 NAS 上未配置任何反代」的场景：
+以下示例对应「管理页填了内网 `http://192.0.2.10:8765`、未填外网地址，从 `https://nas.example.com:9443/app/edge-bookmarks` 打开」的场景：
 
 ```json
 {
-  "ok": true, "app": "edge-bookmarks", "title": "Fn收藏夹同步", "version": "1.4.0",
-  "username": "admin",
-  "serverUrl": "https://nas.example.com:9443/app/edge-bookmarks",
-  "serverUrlAlt": "http://192.0.2.10:8765",
-  "serverUrls": ["https://nas.example.com:9443/app/edge-bookmarks", "http://192.0.2.10:8765", "http://nas.example.com:8765"],
+  "ok": true, "app": "edge-bookmarks", "title": "Fn收藏夹同步", "version": "1.0.0",
+  "serverUrl": "http://192.0.2.10:8765",
+  "serverUrlAlt": "https://nas.example.com:9443/app/edge-bookmarks",
+  "serverUrls": ["http://192.0.2.10:8765", "https://nas.example.com:9443/app/edge-bookmarks", "http://nas.example.com:8765"],
   "addresses": [
-    {"url": "https://nas.example.com:9443/app/edge-bookmarks", "label": "当前管理页地址 · 飞牛统一网关", "primary": true, "alternate": false},
-    {"url": "http://192.0.2.10:8765", "label": "局域网直连 · 端口 8765", "primary": false, "alternate": true}
+    {"url": "http://192.0.2.10:8765", "label": "内网地址 · 管理页已配置（在家时优先）", "kind": "lan", "primary": true, "alternate": false},
+    {"url": "https://nas.example.com:9443/app/edge-bookmarks", "label": "当前管理页地址 · 飞牛统一网关", "kind": "page", "primary": false, "alternate": true}
   ],
   "config": {
-    "serverUrl": "https://nas.example.com:9443/app/edge-bookmarks",
-    "serverUrlAlt": "http://192.0.2.10:8765",
-    "serverUrls": ["http://nas.example.com:8765"],
-    "username": "admin"
+    "serverUrl": "http://192.0.2.10:8765",
+    "serverUrlAlt": "https://nas.example.com:9443/app/edge-bookmarks",
+    "serverUrls": ["http://nas.example.com:8765"]
   },
-  "configText": "{\n  \"serverUrl\": \"…\"\n}",
+  "detectedLan": "http://192.0.2.10:8765",
   "pageOrigin": "https://nas.example.com:9443",
   "pageBase": "/app/edge-bookmarks/",
   "pageUrl": "https://nas.example.com:9443/app/edge-bookmarks",
@@ -148,18 +138,55 @@
   "gatewayPrefix": "/app/edge-bookmarks",
   "proxyPrefixes": [],
   "directPort": 8765,
-  "autoDetected": true
+  "network": {"lanUrl": "http://192.0.2.10:8765", "wanUrl": ""},
+  "hints": [
+    {"level": "warn", "title": "外网同步还需要一个可达地址", "text": "外网要同步，必须让服务能从公网到达…外网地址请写全「域名 + 端口」，例如 https://nas.example.com:8765；只有用 80/443 反代时才可省略端口；FN Connect 只转发系统端口，不会转发 8765。"}
+  ],
+  "canEdit": true,
+  "tcpListening": true,
+  "autoDetected": false
 }
 ```
 
 规则：
 
-- **`serverUrl` 恒等于 `pageUrl`（当前管理页地址）**，界面显示什么、插件就用什么；不再猜测任何未配置的路径。
-- 候选来源：主地址、本机局域网 IP + `8765`、当前主机名 + `8765`、显式配置的 `EB_PROXY_PREFIXES`、飞牛统一网关入口。
-- **`/eb-api` 等反代路径只有「当前请求经由该前缀」或显式配置 `EB_PROXY_PREFIXES` 时才下发**；未配置时不会出现在 `configText` 里。
-- 统一网关 `/app/…` 会进入候选池：插件以 `credentials: 'include'` 请求，复用浏览器里已登录的飞牛会话。网关未登录时返回 `text/plain` 的 `invalid token`，health 探测判为失败并自动降级到局域网直连。
-- `configText` 可直接粘贴进插件设置页，**不含密码**；插件按 `serverUrl → serverUrlAlt → serverUrls` 顺序逐个探测 `/api/v1/health`。
+- **配置优先**：`network.lanUrl` 存在时作主地址，`network.wanUrl` 作备用地址；都为空时主地址才是当前管理页地址。
+- **不再下发账号与可复制文本**：v1.0.0 起没有 `username`、`configText`；账号密码由用户在插件面板手填。`config` 仅保留地址三元组，便于前端展示。
+- `detectedLan` 是服务端探测到的第一个内网地址（含 `8765` 端口），管理端用它**自动预填**内网输入框。
+- 候选来源：配置的内网 / 外网地址、当前管理页地址、本机局域网 IP + `8765`、当前主机名 + `8765`、显式配置的 `EB_PROXY_PREFIXES`、飞牛统一网关入口。
+- **`/eb-api` 等反代路径只有「当前请求经由该前缀」或显式配置 `EB_PROXY_PREFIXES` 时才下发**；未配置时不会出现在 `serverUrl` / `addresses` 里。
+- 统一网关 `/app/…` 会进入候选池：插件以 `credentials: 'include'` 请求，复用浏览器里已登录的飞牛会话。网关未登录时返回 `text/plain` 的 `invalid token`，health 探测判为失败并自动降级到下一个候选。
+- 插件按 `serverUrl → serverUrlAlt → serverUrls` 顺序逐个探测 `/api/v1/health`。
+- `hints` 是给界面的端口 / 反代提醒（`level` 取 `info|ok|warn|danger`）：外网地址漏写端口会返回 warn 提示补端口；`canEdit` 表示当前用户能否改地址（仅管理员）。不再返回 `proxyTools`。
 - `Host` / `X-Forwarded-Host` / 前缀头都经过白名单校验，恶意值不会进入配置或 HTML。
+
+### GET `/api/v1/network` · 需登录
+
+```json
+{
+  "ok": true,
+  "network": {"lanUrl": "http://192.0.2.10:8765", "wanUrl": ""},
+  "detected": {
+    "pageUrl": "https://nas.example.com:9443/app/edge-bookmarks",
+    "origin": "https://nas.example.com:9443",
+    "lan": ["http://192.0.2.10:8765"],
+    "gatewayUrl": "https://nas.example.com:9443/app/edge-bookmarks",
+    "directPort": 8765, "tcpListening": true, "tcpError": ""
+  },
+  "hints": [], "canEdit": true
+}
+```
+
+### POST `/api/v1/network` · 仅管理员
+
+```json
+{"lanUrl": "192.168.1.10:8765", "wanUrl": "https://nas.example.com/eb-api"}
+```
+
+- 省略协议自动补 `http://`；空串表示清空（回到自动识别）。
+- 拒绝：非 `http(s)` 协议、带账号密码、带 `?` 查询串或 `#` 片段、含空格 / 引号、路径不合法、超过 300 字符 → `400`。
+- 成功返回与 `GET` 相同结构，附 `"saved": true`；写入后立即影响 `/api/v1/plugin-config` 的地址排序。
+- 普通用户调用返回 `403`。
 
 ---
 
@@ -301,7 +328,7 @@
 - `duplicatesRemoved` = 单次上传内部重复 + 与云端已有记录重复。
 - `skippedDeleted` = 因回收站记录而跳过的条数。
 - `pull=true` 时附带 `incoming`。
-- 同步后自动生成 HTML 备份（应用自有 `exports/` 及可选 `EB_SHARE_DIR`）。
+- 同步后自动生成 HTML 备份（仅应用私有 `exports/`；v1.0.0 起不再读 `EB_SHARE_DIR`）。
 
 ---
 
@@ -326,7 +353,7 @@
 {
   "ok": true, "devices": 2, "bookmarks": 42, "rawBookmarks": 60,
   "duplicatesRemoved": 18, "trash": 1, "snapshots": 12,
-  "lastSync": "…", "serverTime": "…", "version": "1.4.0"
+  "lastSync": "…", "serverTime": "…", "version": "1.0.0"
 }
 ```
 
@@ -475,9 +502,14 @@ curl -X POST http://192.0.2.10:8765/api/v1/auth/login \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"Example@123456"}'
 
-# 复制插件配置
+# 查看插件该连哪个地址（含内网检测结果与端口提醒，不含账号）
 curl -H 'Authorization: Bearer <token>' \
   http://192.0.2.10:8765/api/v1/plugin-config
+
+# 保存内外网地址（仅管理员；外网可不写端口）
+curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \
+  -d '{"lanUrl":"192.168.1.10:8765","wanUrl":"https://fav.example.com"}' \
+  http://192.0.2.10:8765/api/v1/network
 
 # 新增书签
 curl -X POST -H 'Authorization: Bearer <token>' -H 'Content-Type: application/json' \

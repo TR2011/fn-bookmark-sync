@@ -1,4 +1,4 @@
-/* Fn收藏夹同步 · Web 管理界面（v1.3.1：紧凑布局 + 设备管理页 + 只读浏览 + 快照管理 · v1.3.2 多格式导出 · v1.4.0 品牌中立） */
+/* Fn收藏夹同步 · Web 管理界面（v1.0.0：设备指纹识别与合并 · 紧凑布局 + 设备管理页 + 只读浏览 + 快照管理） */
 (function () {
   'use strict';
 
@@ -95,20 +95,6 @@
     });
   }
 
-  function copy(text) {
-    if (!text) { toast('没有可复制的内容', true); return Promise.resolve(); }
-    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
-    var ta = document.createElement('textarea');
-    ta.value = text;
-    ta.style.position = 'fixed';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    try { document.execCommand('copy'); } catch (e) {}
-    document.body.removeChild(ta);
-    return Promise.resolve();
-  }
-
   function showLogin(err) {
     $('app').classList.add('hidden');
     $('login').classList.remove('hidden');
@@ -118,16 +104,38 @@
     $('loginForm').classList.toggle('hidden', first);
   }
 
-  /* ---------- 连接插件（只读） ---------- */
+  /* ---------- 连接插件：内网 / 外网地址可配置（v1.0.0） ---------- */
+
+  function renderNetHints(j) {
+    $('portNotice').innerHTML = (j.hints || []).map(function (h) {
+      return '<div class="hint-item ' + esc(h.level || 'info') + '">' +
+        '<b>' + esc(h.title || '') + '</b>' +
+        '<span>' + esc(h.text || '') + '</span></div>';
+    }).join('');
+  }
 
   function loadPluginConfig() {
     return api('api/v1/plugin-config').then(function (j) {
       state.plugin = j;
-      $('serverAddr').value = j.serverUrl || '';
-      $('altAddr').value = j.serverUrlAlt || '';
-      $('altRow').classList.toggle('hidden', !j.serverUrlAlt);
-      $('usernameView').value = j.username || (state.user && state.user.username) || '';
-      $('configPreview').textContent = j.configText || '{}';
+      var net = j.network || {};
+      var canEdit = !!j.canEdit;
+      var detected = j.detectedLan || '';
+
+      /* 内网地址：已保存过就用保存值；没保存过则把检测结果填进去（含端口），
+         点「保存地址」即固定下来。用户正在输入时不覆盖。 */
+      var lanValue = net.lanUrl || '';
+      var autoFilled = false;
+      if (!lanValue && detected && canEdit &&
+          document.activeElement !== $('lanUrlInput')) {
+        lanValue = detected;
+        autoFilled = true;
+      }
+      $('lanUrlInput').value = lanValue;
+      $('lanUrlInput').title = detected ? '本机检测到：' + detected : '';
+      if (document.activeElement !== $('wanUrlInput')) {
+        $('wanUrlInput').value = net.wanUrl || '';
+      }
+
       $('addrCount').textContent = (j.addresses || []).length;
       $('addressList').innerHTML = (j.addresses || []).map(function (a) {
         return '<div class="address-item">' +
@@ -138,12 +146,22 @@
           (a.alternate ? '<span class="pill alt">备</span>' : '') +
           '</div>';
       }).join('') || '<div class="empty">无法推算地址，请用 http://&lt;NAS-IP&gt;:8765 打开本页</div>';
-      $('connectSummary').textContent = (j.channel === 'gateway' ? '统一网关' : '直连') +
-        ' · ' + (j.addresses || []).length + ' 个候选地址 · 无需填写';
-      var gw = j.isGatewayPage
-        ? ' 经统一网关访问时会复用浏览器的飞牛登录态；若网关拒绝，会自动切到局域网直连。'
-        : '';
-      $('accessNote').innerHTML = '地址由服务端按当前访问方式自动识别，<b>无需填写</b>；复制配置后在插件设置页粘贴，再输入一次密码即可（配置不含密码）。' + gw;
+
+      var lanOn = !!net.lanUrl;
+      var wanOn = !!net.wanUrl;
+      $('connectSummary').textContent = autoFilled
+        ? '内网已自动填入，点「保存地址」生效'
+        : (lanOn && wanOn ? '内网 + 外网已保存' : lanOn ? '仅内网已保存'
+          : wanOn ? '仅外网已保存' : '地址自动识别');
+
+      $('lanUrlInput').disabled = !canEdit;
+      $('wanUrlInput').disabled = !canEdit;
+      $('saveNetBtn').classList.toggle('hidden', !canEdit);
+      $('accessNote').textContent = canEdit
+        ? '账号密码由用户在插件面板里自己填，这里只存地址；插件会自动探测这些候选地址。'
+        : '地址由管理员统一设置，账号密码在插件面板里自己填。';
+
+      renderNetHints(j);
     }).catch(function (e) {
       if (e.message !== 'unauthorized') toast('地址识别失败：' + e.message, true);
     });
@@ -165,7 +183,7 @@
       $('statBookmarks').textContent = j.bookmarks;
       $('statSnapshots').textContent = j.snapshots;
       $('statLast').textContent = fmtTime(j.lastSync);
-      $('versionTag').textContent = 'v' + (j.version || '1.4.0');
+      $('versionTag').textContent = 'v' + (j.version || '1.0.0');
       $('dedupNote').innerHTML = '自动去重：<b>' + (j.rawBookmarks || 0) + '</b> 条来源 → <b>' +
         (j.bookmarks || 0) + '</b> 条唯一书签（去除 ' + (j.duplicatesRemoved || 0) + ' 条重复）';
     }).catch(function (e) {
@@ -191,16 +209,23 @@
         return;
       }
       box.innerHTML = j.items.map(function (d) {
+        var key = d.deviceKeyShort ? '指纹 ' + d.deviceKeyShort : '无指纹（旧版插件）';
+        var created = d.created_at ? '首次 ' + fmtTime(d.created_at) : '';
         return '<div class="device" data-open-device="' + esc(d.client_id) + '">' +
           '<div class="device-icon">' + esc((d.name || '?').slice(0, 1).toUpperCase()) + '</div>' +
           '<div class="device-info">' +
             '<strong>' + esc(d.name) + '</strong>' +
             '<span>' + esc(d.browser || '未知浏览器') + ' · ' + d.bookmark_count +
               ' 条 · 最近同步 ' + fmtTime(d.last_sync) + '</span>' +
+            '<span class="device-meta">' + esc(key) +
+              (created ? ' · ' + esc(created) : '') +
+              ' · 备份 ' + (d.snapshots || 0) + ' 份</span>' +
           '</div>' +
           '<div class="device-actions">' +
             '<button class="btn small" data-export-device="' + esc(d.client_id) +
               '" title="导出为 HTML；进入设备页可选 CSV / JSON">导出 HTML</button>' +
+            '<button class="btn small" data-merge-device="' + esc(d.client_id) +
+              '" title="把重复出现的同一台设备并到另一台">合并</button>' +
             '<button class="btn small danger-ghost" data-del-device="' + esc(d.client_id) + '">删除</button>' +
           '</div>' +
           '<span class="device-go">›</span></div>';
@@ -747,19 +772,30 @@
   });
   $('refreshBtn').addEventListener('click', function () { loadAll(); toast('已刷新'); });
 
-  document.querySelectorAll('[data-copy]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      copy($(btn.dataset.copy).value).then(function () { toast('已复制'); });
-    });
+  $('addrToggle').addEventListener('click', function () {
+    var box = $('addressList');
+    var show = box.classList.contains('hidden');
+    box.classList.toggle('hidden', !show);
+    $('addrToggle').textContent = show ? '收起' : '查看';
   });
 
-  $('copyConfigBtn').addEventListener('click', function (e) {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!state.plugin) { toast('地址尚未识别完成', true); return; }
-    copy(state.plugin.configText).then(function () {
-      toast('插件配置已复制，粘贴到插件设置页后只需输入密码');
-    });
+  $('saveNetBtn').addEventListener('click', function () {
+    var btn = $('saveNetBtn');
+    var lan = $('lanUrlInput').value.trim();
+    var wan = $('wanUrlInput').value.trim();
+    btn.disabled = true;
+    btn.textContent = '保存中…';
+    api('api/v1/network', { method: 'POST', body: { lanUrl: lan, wanUrl: wan } })
+      .then(function (j) {
+        toast('地址已保存：' + (j.network.lanUrl || '自动') +
+          (j.network.wanUrl ? ' / ' + j.network.wanUrl : ''));
+        return loadPluginConfig();
+      })
+      .catch(function (e) { toast('保存失败：' + e.message, true); })
+      .then(function () {
+        btn.disabled = false;
+        btn.textContent = '保存地址';
+      });
   });
 
   /* ---------- Tabs ---------- */
@@ -829,10 +865,53 @@
 
   $('deviceBackBtn').addEventListener('click', closeDevice);
 
+  /* 设备合并：把疑似同一台机器的重复设备并到一起 */
+  function openMergeModal(sourceId) {
+    var list = state.devices || [];
+    var src = list.filter(function (d) { return d.client_id === sourceId; })[0] || {};
+    var others = list.filter(function (d) { return d.client_id !== sourceId; });
+    if (!others.length) { toast('只有一台设备，不需要合并', true); return; }
+    var wrap = document.createElement('div');
+    wrap.className = 'modal';
+    wrap.innerHTML = '<div class="modal-card">' +
+      '<div class="card-head"><h2>合并设备</h2>' +
+        '<button class="btn small" data-close>关闭</button></div>' +
+      '<p class="muted">把「' + esc(src.name || sourceId) + '」并到下面这台：' +
+        '它的历史备份与日志一起迁移过去，书签由目标设备下次同步覆盖，不会重复。</p>' +
+      '<label class="field-label" for="mergeTarget">并入</label>' +
+      '<select id="mergeTarget">' + others.map(function (d) {
+        return '<option value="' + esc(d.client_id) + '">' + esc(d.name) + ' · ' +
+          (d.bookmark_count || 0) + ' 条 · ' +
+          (d.deviceKeyShort ? '指纹 ' + esc(d.deviceKeyShort) : '无指纹') + '</option>';
+      }).join('') + '</select>' +
+      '<div class="row end" style="margin-top:14px">' +
+        '<button class="btn small" data-close>取消</button>' +
+        '<button class="btn small primary" data-ok>确认合并</button></div></div>';
+    document.body.appendChild(wrap);
+    wrap.addEventListener('click', function (ev) {
+      if (ev.target === wrap || ev.target.closest('[data-close]')) { wrap.remove(); return; }
+      if (!ev.target.closest('[data-ok]')) return;
+      var target = wrap.querySelector('#mergeTarget').value;
+      api('api/v1/devices/merge', { method: 'POST', body: { from: sourceId, to: target } })
+        .then(function (r) {
+          wrap.remove();
+          toast('已合并，迁移 ' + (r.movedSnapshots || 0) + ' 份备份');
+          loadAll();
+        })
+        .catch(function (er) { toast(er.message, true); });
+    });
+  }
+
   $('deviceList').addEventListener('click', function (e) {
     var del = e.target.closest('[data-del-device]');
     var exp = e.target.closest('[data-export-device]');
+    var mrg = e.target.closest('[data-merge-device]');
     var open = e.target.closest('[data-open-device]');
+    if (mrg) {
+      e.stopPropagation();
+      openMergeModal(mrg.dataset.mergeDevice);
+      return;
+    }
     if (exp) {
       e.stopPropagation();
       download('api/v1/export?format=html&device=' + encodeURIComponent(exp.dataset.exportDevice));

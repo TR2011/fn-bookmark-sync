@@ -108,7 +108,17 @@ console.log('\n— 配置与地址解析 —');
   check('isConfigured 需要地址+用户名+密码', mod.isConfigured(cfg()) === true);
   check('缺用户名视为未配置', mod.isConfigured(cfg({ username: '' })) === false);
   check('缺密码视为未配置', mod.isConfigured(cfg({ password: '' })) === false);
-  check('缺地址视为未配置', mod.isConfigured(cfg({ serverUrl: '' })) === false);
+  check('缺地址视为未配置',
+    mod.isConfigured(cfg({ serverUrl: '', serverUrlAlt: '', serverUrls: [] })) === false);
+  check('只填外网地址也算已配置',
+    mod.isConfigured(cfg({ serverUrl: '' })) === true);
+  check('只填内网地址也算已配置',
+    mod.isConfigured(cfg({ serverUrlAlt: '' })) === true);
+  check('只有外网地址时候选可达', (() => {
+    const only = mod.endpointCandidates(cfg({ serverUrl: '' }));
+    return only.length === 1 && only[0].base === 'https://nas.example.com:8765'
+      && only[0].kind === 'alternate';
+  })());
   check('DEFAULTS 不再含 token 字段', !('token' in mod.DEFAULTS));
   check('DEFAULTS 含会话字段', 'sessionToken' in mod.DEFAULTS && 'sessionExpiresAt' in mod.DEFAULTS);
   const c = mod.endpointCandidates(cfg());

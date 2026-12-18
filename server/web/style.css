@@ -149,26 +149,50 @@ input:focus, .search:focus, textarea:focus { border-color: var(--brand-2); box-s
 .card-head h2 { font-size: 14px; margin: 0; font-weight: 650; display: flex; gap: 8px; align-items: baseline; }
 .head-actions { display: flex; gap: 7px; margin-left: auto; flex: none; }
 
-/* ---------- 连接插件（折叠） ---------- */
+/* ---------- 连接插件（常显，不再折叠） ---------- */
 .connect {
   background: linear-gradient(135deg, #f2fbf8, var(--surface) 62%);
   border: 1px solid #cfe8e1; border-radius: var(--radius);
   margin-bottom: 14px; overflow: hidden; box-shadow: var(--shadow-xs);
 }
-.connect > summary {
-  display: flex; align-items: center; gap: 10px; padding: 12px 16px; cursor: pointer;
-  list-style: none; font-size: 13px;
+.connect-head {
+  display: flex; align-items: center; gap: 10px; padding: 11px 16px;
+  border-bottom: 1px solid var(--border-soft); font-size: 13px;
 }
-.connect > summary::-webkit-details-marker { display: none; }
-.connect > summary strong { font-weight: 650; font-size: 13px; }
+.connect-head strong { font-weight: 650; font-size: 13px; }
 .connect-ico {
   width: 24px; height: 24px; border-radius: 7px; flex: none;
   background: var(--brand-soft); color: var(--brand);
   display: inline-flex; align-items: center; justify-content: center; font-size: 14px;
 }
-.chev { color: var(--muted); font-size: 11px; transition: transform .22s; }
-.connect[open] .chev { transform: rotate(180deg); }
-.connect-body { padding: 2px 16px 16px; border-top: 1px solid var(--border-soft); }
+.connect-body { padding: 12px 16px 14px; }
+
+/* 内网 / 外网 / 当前地址 / 账号：两列常显，填完点「保存地址」 */
+.net-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+.net-item label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+.net-item label .dim { color: #a7b4b8; }
+.net-item input { font-family: ui-monospace, Consolas, monospace; font-size: 11.5px; background: var(--surface-2); }
+.net-item input:disabled { color: var(--muted); cursor: not-allowed; }
+
+/* 端口 / 反代提醒 */
+.net-hints { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.hint-item {
+  display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap;
+  padding: 7px 10px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border); background: #fff; font-size: 11.5px; line-height: 1.65;
+}
+.hint-item b { flex: none; font-weight: 650; }
+.hint-item.info { border-color: #d6e7f5; background: #f4f9fe; }
+.hint-item.info b { color: #1e6f9f; }
+.hint-item.ok { border-color: #cfe8dd; background: #f3fbf7; }
+.hint-item.ok b { color: #1a7a55; }
+.hint-item.warn { border-color: #f0dfc0; background: #fffaf1; }
+.hint-item.warn b { color: #a26a13; }
+.hint-item.danger { border-color: #f3cfc9; background: #fff6f4; }
+.hint-item.danger b { color: var(--danger); }
+.connect-foot { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+.connect-foot .muted { font-size: 11.5px; line-height: 1.6; }
+
 .note {
   margin: 12px 0; padding: 9px 12px; border-radius: var(--radius-sm); font-size: 11.5px;
   line-height: 1.7; background: var(--brand-soft); color: var(--brand-ink);
@@ -222,21 +246,25 @@ input:focus, .search:focus, textarea:focus { border-color: var(--brand-2); box-s
 /* ---------- 设备列表 ---------- */
 .device-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
 .device {
-  display: flex; align-items: center; gap: 11px; border: 1px solid var(--border);
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas: "ico info go" "ico acts acts";
+  align-items: center; column-gap: 11px; row-gap: 7px;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm); padding: 11px 13px; cursor: pointer; transition: .18s;
   background: var(--surface);
 }
 .device:hover { border-color: #a9d3ca; background: var(--surface-2); box-shadow: var(--shadow-sm); transform: translateY(-1px); }
 .device-icon {
-  width: 34px; height: 34px; border-radius: 10px; flex: none;
+  grid-area: ico; width: 34px; height: 34px; border-radius: 10px; flex: none;
   background: linear-gradient(140deg, var(--brand-soft), #d9f0e9); color: var(--brand);
   display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
 }
-.device-info { display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.45; }
-.device-info strong { font-size: 12.5px; font-weight: 620; }
+.device-info { grid-area: info; display: flex; flex-direction: column; flex: 1; min-width: 0; line-height: 1.45; }
+.device-info strong { font-size: 12.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .device-info span { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.device-actions { display: flex; gap: 5px; flex: none; }
-.device-go { color: #b3c1c6; font-size: 17px; flex: none; margin-left: 2px; }
+.device-info .device-meta { font-size: 10.5px; color: #9aa9ae; letter-spacing: .2px; }
+.device-actions { grid-area: acts; display: flex; gap: 5px; flex: none; justify-content: flex-end; flex-wrap: wrap; }
+.device-go { grid-area: go; color: #b3c1c6; font-size: 17px; flex: none; align-self: start; }
 .empty { color: var(--muted); text-align: center; padding: 34px 14px; font-size: 12.5px; }
 
 /* ---------- 设备管理页 ---------- */
@@ -416,6 +444,7 @@ input[type=checkbox] { width: 14px; height: 14px; accent-color: var(--brand); ma
   .container { padding: 12px 11px 32px; }
   .card { padding: 14px 13px; }
   .copy-grid { grid-template-columns: 1fr; }
+  .net-grid { grid-template-columns: 1fr; }
   .form-grid { grid-template-columns: 1fr 1fr; }
   .device-actions { flex-direction: column; }
   .device-list { grid-template-columns: 1fr; }

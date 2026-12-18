@@ -44,14 +44,12 @@ function check(name, fn) {
     console.log('  [FAIL] ' + name + ' · ' + e.message);
   }
 }
-function throwsWith(fn, fragment) {
-  assert.throws(fn, e => String(e.message).includes(fragment));
-}
 
 const mod = await import('../extension/shared.js');
 const {
-  DEFAULTS, parsePluginConfig, endpointCandidates, endpointLabel,
-  resolveEndpoint, normalizeServerUrl, detectBrowser, defaultDeviceName
+  DEFAULTS, endpointCandidates, endpointLabel,
+  resolveEndpoint, normalizeServerUrl, isConfigured, detectBrowser, defaultDeviceName,
+  hasExplicitPort, withDefaultPort
 } = mod;
 
 console.log('\n— 浏览器品牌识别（v1.4.0 品牌中立） —');
@@ -98,69 +96,65 @@ check('默认设备名由品牌识别拼接（不再写死 Edge）', () => {
   assert.ok(name.startsWith(detectBrowser(navigator.userAgent || '').brand + ' · '), name);
 });
 
-console.log('\n— 配置解析（管理端复制的 JSON） —');
+console.log('\n— 手工填写地址（v1.0.0 移除粘贴解析） —');
 
 check('DEFAULTS 含 serverUrls 数组', () => {
   assert.ok(Array.isArray(DEFAULTS.serverUrls));
 });
-
-const full = JSON.stringify({
-  serverUrl: 'http://192.168.1.10:8765',
-  serverUrlAlt: 'https://nas.example.com:8443/eb-api',
-  serverUrls: ['http://nas.example.com:8765', 'https://nas.example.com:8443/eb-api'],
-  username: 'admin'
+check('插件不再导出粘贴解析函数', () => {
+  assert.equal('parsePluginConfig' in mod, false);
 });
-check('解析完整配置并规范化', () => {
-  const p = parsePluginConfig(full);
-  assert.equal(p.serverUrl, 'http://192.168.1.10:8765');
-  assert.equal(p.serverUrlAlt, 'https://nas.example.com:8443/eb-api');
-  assert.equal(p.username, 'admin');
+check('内网地址可省协议并自动补 http', () => {
+  assert.equal(normalizeServerUrl('192.168.1.8:8765'), 'http://192.168.1.8:8765');
+});
+check('内网地址保留 8765 端口', () => {
+  assert.equal(normalizeServerUrl('http://192.168.1.10:8765/'),
+               'http://192.168.1.10:8765');
+});
+check('外网地址带端口写法', () => {
+  assert.equal(normalizeServerUrl('https://fav.example.com:8765'),
+               'https://fav.example.com:8765');
+  assert.equal(hasExplicitPort('https://fav.example.com:8765'), true);
+  assert.equal(hasExplicitPort('https://fav.example.com'), false);
+});
+check('外网漏写端口时补 8765 候选', () => {
+  assert.equal(withDefaultPort('https://fav.example.com'), 'https://fav.example.com:8765');
+  assert.equal(withDefaultPort('https://fav.example.com/eb-api'),
+               'https://fav.example.com:8765/eb-api');
+  assert.equal(withDefaultPort('https://fav.example.com:8443'), 'https://fav.example.com:8443');
 });
 check('反代路径前缀被保留（不被截成 origin）', () => {
-  const p = parsePluginConfig(full);
-  assert.ok(p.serverUrlAlt.endsWith('/eb-api'));
-  assert.equal(normalizeServerUrl('https://nas.example.com:8443/eb-api'),
-               'https://nas.example.com:8443/eb-api');
-});
-check('重复候选地址被去掉', () => {
-  const p = parsePluginConfig(full);
-  const all = [p.serverUrl, p.serverUrlAlt, ...p.serverUrls];
-  assert.equal(new Set(all).size, all.length);
-  assert.equal(all.length, 3);
-});
-check('只有主地址时没有备用地址', () => {
-  const p = parsePluginConfig('{"serverUrl":"http://10.0.0.2:8765","username":"u1"}');
-  assert.equal(p.serverUrl, 'http://10.0.0.2:8765');
-  assert.equal(p.serverUrlAlt, '');
-  assert.deepEqual(p.serverUrls, []);
-});
-check('缺少协议时自动补 http', () => {
-  const p = parsePluginConfig('{"serverUrl":"192.168.1.8:8765"}');
-  assert.equal(p.serverUrl, 'http://192.168.1.8:8765');
-});
-check('去掉地址末尾斜杠', () => {
   assert.equal(normalizeServerUrl('https://nas.example.com:8443/eb-api/'),
                'https://nas.example.com:8443/eb-api');
 });
-check('容错：配置前后带说明文字', () => {
-  const p = parsePluginConfig('插件配置如下：\n' + full + '\n请粘贴');
-  assert.equal(p.serverUrl, 'http://192.168.1.10:8765');
+check('空地址返回空串', () => {
+  assert.equal(normalizeServerUrl(''), '');
 });
-check('空内容给出明确提示', () => {
-  throwsWith(() => parsePluginConfig(''), '请先粘贴');
+check('残缺地址返回空串', () => {
+  assert.equal(normalizeServerUrl('http://'), '');
 });
-check('非 JSON 给出明确提示', () => {
-  throwsWith(() => parsePluginConfig('http://192.168.1.10:8765'), '不是 JSON');
+check('地址 + 账号 + 密码齐全才算已配置', () => {
+  const base = { serverUrl: 'http://192.168.1.10:8765', username: 'admin', password: 'Admin@123456' };
+  assert.equal(isConfigured(base), true);
+  assert.equal(isConfigured({ ...base, password: '' }), false);
+  assert.equal(isConfigured({ ...base, username: '' }), false);
+  assert.equal(isConfigured({ ...base, serverUrl: '', serverUrlAlt: '' }), false);
 });
-check('缺 serverUrl 给出明确提示', () => {
-  throwsWith(() => parsePluginConfig('{"username":"admin"}'), 'serverUrl');
+check('只填外网地址也能保存并同步', () => {
+  const only = { serverUrl: '', serverUrlAlt: 'https://fav.example.com',
+                 username: 'admin', password: 'Admin@123456' };
+  assert.equal(isConfigured(only), true);
+  const cands = endpointCandidates(only);
+  assert.equal(cands.length, 2);
+  assert.equal(cands[0].base, 'https://fav.example.com');
+  assert.equal(cands[1].base, 'https://fav.example.com:8765');
 });
-check('坏 JSON 给出明确提示', () => {
-  throwsWith(() => parsePluginConfig('{serverUrl: }'), '解析失败');
-});
-check('配置解析结果不含密码字段', () => {
-  const p = parsePluginConfig(full);
-  assert.equal('password' in p, false);
+check('外网写了端口就只探一个', () => {
+  const only = { serverUrl: '', serverUrlAlt: 'https://fav.example.com:8765',
+                 username: 'admin', password: 'Admin@123456' };
+  const cands = endpointCandidates(only);
+  assert.equal(cands.length, 1);
+  assert.equal(cands[0].base, 'https://fav.example.com:8765');
 });
 
 console.log('\n— 多候选地址自动探测 —');

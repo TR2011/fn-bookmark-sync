@@ -35,12 +35,31 @@ find_python() {
 }
 
 probe() {
-    "$PYTHON" - "$PORT" <<'PYCODE' >/dev/null 2>&1
-import sys, urllib.request
+    # 先用 TCP 探针，再用统一网关 Socket 兜底：8765 被其它程序占用时，
+    # 服务会降级为「只走网关」，此时应用仍是可用的，不能被判成启动失败。
+    "$PYTHON" - "$PORT" "$GATEWAY_SOCKET" <<'PYCODE' >/dev/null 2>&1
+import http.client, socket, sys, urllib.request
+port, sock = sys.argv[1], sys.argv[2]
 try:
-    urllib.request.urlopen("http://127.0.0.1:%s/api/v1/health" % sys.argv[1], timeout=2).read()
+    urllib.request.urlopen("http://127.0.0.1:%s/api/v1/health" % port, timeout=2).read()
+    sys.exit(0)
 except Exception:
-    sys.exit(1)
+    pass
+if sock and hasattr(socket, "AF_UNIX"):
+    class UnixHTTP(http.client.HTTPConnection):
+        def connect(self):
+            s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            s.settimeout(2)
+            s.connect(sock)
+            self.sock = s
+    try:
+        c = UnixHTTP("localhost")
+        c.request("GET", "/api/v1/health")
+        c.getresponse().read()
+        sys.exit(0)
+    except Exception:
+        pass
+sys.exit(1)
 PYCODE
 }
 
@@ -83,10 +102,8 @@ case "${1:-}" in
         export EB_GATEWAY_SOCKET="$GATEWAY_SOCKET"
         export EB_GATEWAY_PREFIX="$GATEWAY_PREFIX_PATH"
         rm -f "$GATEWAY_SOCKET" 2>/dev/null || true   # 重启时清掉陈旧 socket
-        # config/resource 声明的共享目录：书签 HTML 会自动备份到这里
-        if [ -n "${TRIM_DATA_SHARE_PATHS:-}" ]; then
-            export EB_SHARE_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
-        fi
+        # 不再读取 TRIM_DATA_SHARE_PATHS：config/resource 不声明 data-share，
+        # 该变量永远为空，留着只会误导（书签 HTML 备份写在 $VAR/exports 内）。
 
         if command -v setsid >/dev/null 2>&1; then
             setsid "$PYTHON" "$DEST/bin/server.py" >> "$LOGFILE" 2>&1 < /dev/null &
@@ -97,7 +114,7 @@ case "${1:-}" in
 
         for _i in $(seq 1 30); do
             if probe; then
-                echo "[$(date '+%F %T')] 成功：TCP 直连就绪 http://127.0.0.1:$PORT/" \
+                echo "[$(date '+%F %T')] 成功：TCP 直连 http://127.0.0.1:$PORT/ 或统一网关 Socket 已就绪" \
                     >> "$STATUS" 2>/dev/null || true
                 if [ -S "$GATEWAY_SOCKET" ]; then
                     echo "[$(date '+%F %T')] 成功：统一网关 Socket 已建立 $GATEWAY_SOCKET（$GATEWAY_PREFIX_PATH）" \
@@ -106,6 +123,8 @@ case "${1:-}" in
                     echo "[$(date '+%F %T')] 提示：未检测到网关 Socket（本地运行或 Python 无 AF_UNIX），请用 http://<NAS-IP>:$PORT 直接打开管理页" \
                         >> "$STATUS" 2>/dev/null || true
                 fi
+                echo "[$(date '+%F %T')] 提示：外网同步要求 TCP $PORT 可达（端口映射或反代），FN Connect 不转发该端口" \
+                    >> "$STATUS" 2>/dev/null || true
                 exit 0
             fi
             sleep 1

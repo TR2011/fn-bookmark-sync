@@ -103,7 +103,7 @@ def main():
     data, share = tmp / "data", tmp / "share"
     data.mkdir()
     env = dict(os.environ)
-    env.update({"EB_SHARE_DIR": str(share), "PYTHONIOENCODING": "utf-8"})
+    env.update({"PYTHONIOENCODING": "utf-8"})
     proc = subprocess.Popen(
         [sys.executable, str(SERVER), "--port", str(port), "--host", "127.0.0.1",
          "--data", str(data), "--config", str(tmp / "config.json"),
@@ -124,7 +124,7 @@ def main():
         print("\n— 基础连通与初始化状态 —")
         code, j, h = req(port, "/api/v1/health")
         check("健康检查 200", code == 200 and j.get("ok") is True, j)
-        check("版本号 1.4.0", j.get("version") == "1.4.0")
+        check("版本号 1.0.0", j.get("version") == "1.0.0")
         check("健康检查不泄露用户数据", "users" not in j and "token" not in j)
         check("显示名为 Fn收藏夹同步", j.get("title") == "Fn收藏夹同步")
         check("认证方式为用户名密码", j.get("authMode") == "username-password")
@@ -180,7 +180,7 @@ def main():
         code, _, _ = req(port, "/api/v1/status", headers=basic("admin", "bad"))
         check("Basic 密码错误被拒绝", code == 401)
         code, j, _ = req(port, "/api/v1/token/check", method="POST", body={}, token=admin)
-        check("旧版令牌接口提示升级(410)", code == 410 and "1.4.0" in str(j), j)
+        check("旧版令牌接口提示升级(410)", code == 410 and "1.0.0" in str(j), j)
         code, j, _ = req(port, "/api/v1/setup/claim", method="POST", body={})
         check("旧版领取令牌接口提示升级(410)", code == 410 and "用户名" in str(j), j)
 
@@ -188,11 +188,13 @@ def main():
         code, j, _ = req(port, "/api/v1/plugin-config", token=admin)
         check("插件配置接口 200", code == 200 and j.get("ok") is True, j)
         check("自动给出主地址", bool(j.get("serverUrl")), j.get("serverUrl"))
-        check("配置文本是合法 JSON", isinstance(json.loads(j.get("configText", "{}")), dict))
-        cfg_obj = json.loads(j.get("configText", "{}"))
-        check("配置含主地址与用户名",
-              cfg_obj.get("serverUrl") == j.get("serverUrl") and cfg_obj.get("username") == "admin")
-        check("配置不含密码", "password" not in cfg_obj and "token" not in cfg_obj)
+        check("不再下发可复制的配置文本", "configText" not in j, list(j.keys()))
+        check("不再下发账号", "username" not in j, list(j.keys()))
+        check("地址三元组只含地址",
+              isinstance(j.get("config"), dict) and
+              "password" not in str(j.get("config")) and "token" not in str(j.get("config")))
+        check("给出内网地址检测结果", str(j.get("detectedLan", "")).startswith("http://"),
+              j.get("detectedLan"))
         check("直连访问时不下发 /app/ 网关地址",
               all("/app/edge-bookmarks" not in str(a.get("url")) for a in j.get("addresses", [])))
         check("标明为自动识别", j.get("autoDetected") is True)
@@ -207,7 +209,7 @@ def main():
               j2.get("serverUrl") == "https://nas.example.com:8443/eb-api", j2.get("serverUrl"))
         code, j3, _ = req(port, "/api/v1/plugin-config",
                           headers={"Host": 'evil"><script>.com'}, token=admin)
-        check("恶意 Host 头不会进入配置", "<script>" not in str(j3.get("configText")))
+        check("恶意 Host 头不会进入配置", "<script>" not in str(j3.get("serverUrl")))
 
         # 回归：真实用户经飞牛统一网关打开 https://<域名>:9443/app/edge-bookmarks，
         # NAS 上并没有 /eb-api 反代（实测 404）。主地址必须与地址栏一致。
@@ -220,7 +222,7 @@ def main():
               j4.get("serverUrl") == "https://nas.example.com:9443/app/edge-bookmarks",
               j4.get("serverUrl"))
         check("网关场景不再下发不存在的 /eb-api",
-              "/eb-api" not in str(j4.get("configText", "")), j4.get("configText"))
+              "/eb-api" not in str(j4.get("serverUrl", "")), j4.get("serverUrl"))
         check("返回 pageUrl 与网关标记",
               j4.get("pageUrl") == j4.get("serverUrl") and j4.get("isGatewayPage") is True)
         check("网关地址出现在候选列表中",
@@ -678,7 +680,9 @@ def main():
                 break
             time.sleep(0.2)
         check("写入应用自有数据目录", own.exists())
-        check("写入可选共享目录", (share / "bookmarks-latest.html").exists())
+        check("不再向未声明的共享目录写文件",
+              not share.exists() and
+              'os.environ.get("EB_SHARE_DIR"' not in SERVER.read_text(encoding="utf-8"))
         if own.exists():
             text = own.read_text(encoding="utf-8")
             check("备份内容含书签", "github.com" in text or "example.com" in text)

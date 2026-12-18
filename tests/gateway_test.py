@@ -97,7 +97,9 @@ def static_checks():
           "edge-bookmarks.newwin" not in cfg and "edge-bookmarks.direct" not in cfg)
 
     manifest = (ROOT / "fpk/manifest").read_text(encoding="utf-8")
-    check("manifest 版本 1.4.0", "version=1.4.0" in manifest)
+    check("manifest 版本 1.0.0", "version=1.0.0" in manifest)
+    check("manifest 满足统一网关最低版本（1.1.3100）",
+          "os_min_version=1.1.3100" in manifest)
     check("manifest 显示名 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
     check("desktop_applaunchname 指向唯一入口",
           "desktop_applaunchname=edge-bookmarks.main" in manifest)
@@ -112,7 +114,7 @@ def static_checks():
     check("cmd/main 停止时清理 socket", cmd.count("rm -f \"$GATEWAY_SOCKET\"") >= 2)
 
     src = (ROOT / "server/server.py").read_text(encoding="utf-8")
-    check("服务端版本 1.4.0", 'VERSION = "1.4.0"' in src)
+    check("服务端版本 1.0.0", 'VERSION = "1.0.0"' in src)
     check("网址规范化函数", "def normalize_url(" in src and "def url_key(" in src)
     check("书签来源表（去重）", "CREATE TABLE IF NOT EXISTS bookmark_sources" in src)
     check("回收站表（删除后跳过同步）", "CREATE TABLE IF NOT EXISTS tombstones" in src)
@@ -141,25 +143,29 @@ def static_checks():
           bool(sc and sc.is_file() and 'src.ports="8765/tcp"' in sc.read_text(encoding="utf-8")))
 
     extmanifest = json.loads((ROOT / "extension/manifest.json").read_text(encoding="utf-8"))
-    check("插件版本 1.4.0", extmanifest.get("version") == "1.4.0")
+    check("插件版本 1.0.0", extmanifest.get("version") == "1.0.0")
     check("插件名称 Fn收藏夹同步", extmanifest.get("name") == "Fn收藏夹同步")
     shared = (ROOT / "extension/shared.js").read_text(encoding="utf-8")
     check("插件使用账号密码登录", "/api/v1/auth/login" in shared)
     check("插件保存会话令牌", "sessionToken" in shared)
     check("插件支持会话失效自动重登", "authFailed" in shared)
     check("插件不再要求填写访问令牌", "'token': ''" not in shared)
-    check("插件支持一键导入配置", "export function parsePluginConfig" in shared)
-    check("插件支持多候选地址", "serverUrls: []" in shared and "'extra'" in shared)
+    check("插件不再提供粘贴解析配置", "parsePluginConfig" not in shared)
+    check("插件支持多候选地址", "serverUrls: []" in shared)
 
-    print("\n— 管理界面：连接卡片只读 + 书签管理 —")
+    print("\n— 管理界面：连接卡片可配内网 / 外网 + 书签管理 —")
     page = (ROOT / "server/web/index.html").read_text(encoding="utf-8")
     js = (ROOT / "server/web/app.js").read_text(encoding="utf-8")
     css = (ROOT / "server/web/style.css").read_text(encoding="utf-8")
     check("连接卡片不再有反代路径输入框", 'id="proxyPath"' not in page)
-    check("连接卡片不再有可编辑备用地址", '<input id="altAddr" readonly>' in page)
-    check("主地址只读", '<input id="serverAddr" readonly>' in page)
-    check("保留复制配置按钮", 'id="copyConfigBtn"' in page)
-    check("展示自动识别的配置预览", 'id="configPreview"' in page)
+    check("连接卡片提供内网 / 外网地址输入",
+          'id="lanUrlInput"' in page and 'id="wanUrlInput"' in page)
+    check("连接卡片只剩内网 / 外网两项", page.count('class="net-item"') == 2)
+    check("不再有复制插件配置按钮", 'id="copyConfigBtn"' not in page)
+    check("不再展示可复制的 JSON", 'id="configPreview"' not in page)
+    check("连接卡片没有复制小按钮", "data-copy=" not in page)
+    check("内网地址按检测结果自动填入", "detectedLan" in js)
+    check("外网地址提示要写端口", "域名 + 端口" in page and "不用写端口" not in page)
     check("新增书签管理面板", 'id="panel-manage"' in page and 'data-tab="manage"' in page)
     check("书签管理含增删改查入口",
           all(k in page for k in ("addBookmarkBtn", "batchDeleteBtn", "trashList", "bmModal")))
@@ -169,7 +175,8 @@ def static_checks():
     check("界面样式含书签表格与弹窗", ".bm-table" in css and ".modal-card" in css)
 
     print("\n— v1.3.0：紧凑布局 / 设备管理页 / 只读浏览 —")
-    check("连接卡片默认折叠", '<details class="connect"' in page)
+    check("连接卡片常显（不再折叠）",
+          '<details class="connect"' not in page and 'class="connect"' in page)
     check("设备列表可进入详情页",
           'id="deviceDetail"' in page and "data-open-device" in js)
     check("设备目录树支持多选与全选",
@@ -192,17 +199,37 @@ def static_checks():
     check("插件可列出本机历史备份", "LIST_SNAPSHOTS" in bg and "listSnapshots" in bg)
     check("插件支持一键还原快照", "RESTORE_SNAPSHOT" in bg and "restoreSnapshot" in bg)
     check("还原后跳过已存在网址", "known.has(n.url)" in bg and "removeTree" in bg)
-    check("弹窗含历史备份下拉与按钮",
-          'id="snapSelect"' in pop and 'id="restoreBtn"' in pop)
-    check("弹窗次要操作折叠", '<details class="more"' in pop)
+    check("弹窗含历史备份标签与按钮",
+          'id="snapChips"' in pop and 'id="restoreBtn"' in pop)
+    check("弹窗不再用折叠区收纳操作", '<details class="more"' not in pop)
 
-    print("\n— 插件设置页：粘贴配置优先 —")
-    opts = (ROOT / "extension/options.html").read_text(encoding="utf-8")
-    optsjs = (ROOT / "extension/options.js").read_text(encoding="utf-8")
-    check("设置页首步为粘贴配置", "① 粘贴插件配置" in opts)
-    check("地址手填项收进高级折叠区", 'id="advancedBox"' in opts and 'id="serverUrl"' in opts)
-    check("设置页调用配置解析", "parsePluginConfig" in optsjs)
-    check("粘贴后自动解析", "addEventListener('paste'" in optsjs)
+    print("\n— v1.0.0：插件面板一体化（无独立设置页 / 无下拉菜单） —")
+    popjs_src = (ROOT / "extension/popup.js").read_text(encoding="utf-8")
+    popcss_src = (ROOT / "extension/popup.css").read_text(encoding="utf-8")
+    check("独立设置页已合并进面板", not (ROOT / "extension/options.html").exists())
+    check("面板含连接 / 策略 / 状态三块",
+          all(k in pop for k in ("id=\"serverUrl\"", "id=\"autoSync\"",
+                                 "id=\"intervalSeg\"", "id=\"syncBtn\"")))
+    check("面板与脚本都不含下拉菜单",
+          "<select" not in pop and "<select" not in popjs_src)
+    check("面板为宽屏布局", "width: 780px" in popcss_src and ".cols" in popcss_src)
+    check("面板一屏三列", popcss_src.count("grid-template-columns") >= 3)
+    check("面板不再提供粘贴解析", "pasteArea" not in pop and "parseBtn" not in popjs_src
+          and "parsePluginConfig" not in popjs_src)
+    check("设置项改动即时保存",
+          "SAVE_STRATEGY" in popjs_src and "addEventListener('change'" in popjs_src and
+          "'autoSync'" in popjs_src)
+    shared_src = (ROOT / "extension/shared.js").read_text(encoding="utf-8")
+    check("插件默认不自动同步（定时与变动都关）",
+          "autoSync: false" in shared_src and "syncOnChange: false" in shared_src)
+    check("变动即同步已实时化（3 秒防抖）",
+          "CHANGE_DEBOUNCE_MS = 3000" in bg and "setTimeout" in bg
+          and "3 秒内上传" in pop and "约 1 分钟" not in pop)
+    check("插件上报设备指纹",
+          "computeDeviceKey" in shared_src and "deviceKey" in bg and "device_key" in
+          (ROOT / "server/server.py").read_text(encoding="utf-8"))
+    check("重置设备 ID 会同时换指纹",
+          "getRandomValues" in bg and "deviceKey: freshKey" in bg)
 
     print("\n— v1.3.1：设备标签拉取 / 策略自动保存 / 快照管理 —")
     popjs = (ROOT / "extension/popup.js").read_text(encoding="utf-8")
@@ -216,15 +243,16 @@ def static_checks():
     check("弹窗加载并渲染设备标签",
           "loadPullDevices" in popjs and "data-device" in popjs)
     check("拉取时带上所选设备", "type: 'PULL_NOW', clientId: pullDevice" in popjs)
-    check("设备标签复用 chip 视觉", ".pull-chips .chip" in popcss)
+    check("设备标签复用 chip 视觉", ".chips" in popcss and ".chip {" in popcss)
 
     check("同步策略有独立保存消息", "SAVE_STRATEGY" in bg)
     check("策略保存后立即重排定时任务",
           "case 'SAVE_STRATEGY'" in bg and "await reschedule()" in bg)
-    check("策略卡片内有保存按钮与状态", 'id="saveStrategyBtn"' in opts and 'id="strategyState"' in opts)
+    check("策略卡片内有间隔分段与状态", 'id="intervalSeg"' in pop and 'id="strategyState"' in pop)
     check("策略改动自动保存",
-          "STRATEGY_IDS" in optsjs and "saveStrategy(true)" in optsjs)
-    check("策略保存不覆盖连接信息", "collectStrategy" in optsjs)
+          "collectStrategy" in popjs and "saveStrategy(true)" in popjs)
+    check("策略保存不覆盖连接信息", "collectStrategy()" in popjs and
+          "SAVE_STRATEGY', ...data" in popjs)
 
     check("管理端新增快照菜单",
           'data-tab="snapshots"' in page and 'id="panel-snapshots"' in page)
@@ -273,7 +301,7 @@ def static_checks():
           "snapshot-%s-%s.csv" in src and "snapshot-%s-%s.html" in src)
     check("snapshot 不带 format 仍返回预览 JSON",
           'return self._json({"ok": True, "tree": data})' in src)
-    check("版本号已统一 1.4.0", 'VERSION = "1.4.0"' in src and "v1.4.0" in page)
+    check("版本号已统一 1.0.0", 'VERSION = "1.0.0"' in src and "v1.0.0" in page)
 
     print("\n— v1.4.0：品牌中立与多浏览器支持 —")
     check("插件版本门槛降到 91",
@@ -296,12 +324,14 @@ def static_checks():
           "浏览器插件用同一组账号登录" in page)
     check("设备列表兜底不再写 Microsoft Edge",
           "d.browser || '未知浏览器'" in js and "j.device.browser || '未知浏览器'" in js)
-    check("插件设置页给出多浏览器扩展入口",
-          "chrome://extensions" in opts and "vivaldi://extensions" in opts and
-          "opera://extensions" in opts)
+    doc_multi = (ROOT / "docs/多浏览器支持.md")
+    check("多浏览器扩展入口写进文档",
+          doc_multi.is_file() and
+          all(k in doc_multi.read_text(encoding="utf-8") for k in
+              ("chrome://extensions", "vivaldi://extensions", "opera://extensions")))
     check("网关提示改为「当前浏览器」",
           "请先在当前浏览器中登录飞牛 NAS" in shared)
-    check("服务端升级提示版本同步", "浏览器插件升级到 1.4.0" in src)
+    check("服务端升级提示版本同步", "浏览器插件升级到 1.0.0" in src)
     check("新增多浏览器支持文档", (ROOT / "docs/多浏览器支持.md").is_file())
 
     print("\n— 前缀工具函数 —")
@@ -355,8 +385,8 @@ def static_checks():
               any("/app/edge-bookmarks" in u for u in info["urls"]), info["urls"])
         check("局域网直连作为兜底候选",
               any(u.startswith("http://") and u.endswith(":8765") for u in info["urls"]))
-        check("复制配置不含密码",
-              "password" not in m.plugin_config(info, "admin")["config"])
+        check("地址三元组不含账号密码",
+              "username" not in m.plugin_config(info) and "password" not in str(m.plugin_config(info)))
         os.environ["EB_PROXY_PREFIXES"] = "/eb-api"
         info2 = m.plugin_addresses({"port": 8765}, "/app/edge-bookmarks/",
                                    {"Host": "nas.example.com:9443",
@@ -455,11 +485,12 @@ def main():
         print("\n— 插件地址自动识别（只读展示，无需设置） —")
         code, j, _ = req(port, "/api/v1/plugin-config", token=admin)
         check("直连通道给出自动识别配置", code == 200 and j.get("autoDetected") is True)
-        cfg_obj = json.loads(j.get("configText", "{}"))
-        check("配置文本是合法 JSON 且带账号",
-              cfg_obj.get("serverUrl") == j.get("serverUrl") and cfg_obj.get("username") == "admin")
+        check("不再下发可复制的配置文本与账号",
+              "configText" not in j and "username" not in j, list(j.keys()))
+        check("内网检测结果随配置下发",
+              str(j.get("detectedLan", "")).startswith("http://"), j.get("detectedLan"))
         check("配置不含密码与令牌",
-              "password" not in cfg_obj and "token" not in cfg_obj)
+              "password" not in str(j.get("config")) and "token" not in str(j.get("config")))
         check("地址列表不含网关前缀",
               all("/app/edge-bookmarks" not in str(a.get("url")) for a in j.get("addresses", [])))
         code, j, _ = req(gw, PREFIX + "/api/v1/plugin-config", token=admin,
@@ -469,7 +500,7 @@ def main():
               str(j.get("serverUrl", "")).endswith("/app/edge-bookmarks"), j.get("serverUrl"))
         check("网关通道 pageUrl 与主地址一致", j.get("pageUrl") == j.get("serverUrl"))
         check("网关通道不再猜测未配置的 /eb-api",
-              "/eb-api" not in str(j.get("configText")), j.get("configText"))
+              "/eb-api" not in str(j.get("serverUrl")), j.get("serverUrl"))
         code, j, _ = req(port, "/eb-api/api/v1/plugin-config", token=admin)
         check("零配置反代 A 自动带出 /eb-api 地址",
               j.get("serverUrl", "").endswith("/eb-api"), j.get("serverUrl"))
@@ -479,11 +510,79 @@ def main():
               j.get("serverUrl", "").endswith("/eb-api"), j.get("serverUrl"))
         code, j, _ = req(port, "/api/v1/plugin-config", token=admin,
                          headers={"X-Forwarded-Prefix": '/"><script>alert(1)</script>'})
-        check("恶意前缀不进入插件配置", "<script>" not in str(j.get("configText")))
+        check("恶意前缀不进入插件配置", "<script>" not in str(j.get("serverUrl")))
         code, _, _ = req(port, "/api/v1/plugin-config")
         check("插件配置接口需要登录", code == 401)
         code, j, _ = req(port, "/api/v1/setup/state")
         check("初始化状态也带插件地址", bool(j.get("pluginUrls")), j.get("pluginUrls"))
+
+        print("\n— v1.0.0：内外网地址配置与端口提醒 —")
+        code, _, _ = req(port, "/api/v1/network")
+        check("内外网配置接口需要登录", code == 401)
+        code, j, _ = req(port, "/api/v1/network", token=admin)
+        check("内网 / 外网默认留空 = 自动识别",
+              code == 200 and j.get("network") == {"lanUrl": "", "wanUrl": ""},
+              j.get("network"))
+        check("返回自动识别结果",
+              j.get("detected", {}).get("pageUrl", "").startswith("http://127.0.0.1:"),
+              j.get("detected"))
+        check("默认给出外网端口提醒",
+              any("FN Connect" in h.get("text", "") for h in j.get("hints", [])), j.get("hints"))
+        check("提醒里只提反代、不列具体工具",
+              "proxyTools" not in j and
+              any("反代" in h.get("text", "") for h in j.get("hints", [])), j.get("hints"))
+        check("管理员可编辑地址", j.get("canEdit") is True)
+
+        code, _, _ = req(port, "/api/v1/network", method="POST", token=yang,
+                         body={"lanUrl": "http://192.168.1.10:8765"})
+        check("普通用户不能改内外网地址", code == 403)
+        code, _, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "ftp://192.168.1.10"})
+        check("拒绝非 http(s) 地址", code == 400)
+        code, _, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "http://user:pw@192.168.1.10:8765"})
+        check("拒绝带账号密码的地址", code == 400)
+        code, _, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"wanUrl": "https://nas.example.com/eb-api?x=1"})
+        check("拒绝带查询串的地址", code == 400)
+        code, j, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "192.168.1.10:8765",
+                               "wanUrl": "https://nas.example.com/eb-api"})
+        check("保存内外网地址（省略协议自动补 http）",
+              code == 200 and j["network"]["lanUrl"] == "http://192.168.1.10:8765",
+              j.get("network"))
+        check("反代路径给出转发提醒",
+              any("X-Forwarded-Proto" in h.get("text", "") for h in j.get("hints", [])),
+              j.get("hints"))
+        code, j, _ = req(port, "/api/v1/plugin-config", token=admin)
+        check("插件主地址 = 配置的内网地址",
+              j.get("serverUrl") == "http://192.168.1.10:8765", j.get("serverUrl"))
+        check("插件备用地址 = 配置的外网地址",
+              j.get("serverUrlAlt") == "https://nas.example.com/eb-api", j.get("serverUrlAlt"))
+        check("配置后不再标记为自动识别", j.get("autoDetected") is False)
+        check("地址列表按 内网→外网→当前页 排序",
+              [a.get("kind") for a in j.get("addresses", [])][:3] == ["lan", "wan", "page"],
+              [a.get("kind") for a in j.get("addresses", [])])
+        wan_direct = "https://fav.example.com:%d" % port
+        code, j, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "http://192.168.1.10:8765",
+                               "wanUrl": wan_direct})
+        check("外网地址可带端口保存",
+              code == 200 and j["network"]["wanUrl"] == wan_direct,
+              j.get("network"))
+        check("外网直连端口时给出暴露提醒",
+              any(h.get("level") == "danger" and "暴露" in h.get("title", "")
+                  for h in j.get("hints", [])), j.get("hints"))
+        code, j, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "http://192.168.1.10:8765",
+                               "wanUrl": "https://fav.example.com"})
+        check("外网省略端口时提醒补端口",
+              any(h.get("level") == "warn" and "没写端口" in h.get("title", "")
+                  for h in j.get("hints", [])), j.get("hints"))
+        code, j, _ = req(port, "/api/v1/network", method="POST", token=admin,
+                         body={"lanUrl": "", "wanUrl": ""})
+        check("清空后回到自动识别",
+              code == 200 and j.get("network") == {"lanUrl": "", "wanUrl": ""})
 
         print("\n— 两条通道共享同一份数据 —")
         tree = [{
@@ -574,6 +673,44 @@ def main():
         check("health 返回 channel / prefixes",
               isinstance(j, dict) and j.get("channel") == "direct" and
               isinstance(j.get("prefixes"), list))
+
+        print("\n— v1.0.0：设备指纹认回与设备合并 —")
+        tree_dev = [{"id": "0", "title": "", "children": [
+            {"id": "1", "title": "收藏夹栏", "children": [
+                {"id": "21", "title": "飞牛", "url": "https://www.fnnas.com/"},
+                {"id": "22", "title": "GitHub", "url": "https://github.com/"},
+            ]},
+        ]}]
+        base_dev = {"deviceKey": "abcdef1234567890", "deviceName": "办公台式 Edge",
+                    "browser": "Microsoft Edge 131", "tree": tree_dev}
+        code, j, _ = req(port, "/api/v1/sync", method="POST", token=admin,
+                         body=dict(base_dev, clientId="dev-old-0001"))
+        check("带设备指纹的同步成功", code == 200 and j.get("ok") is True, j)
+        code, j, _ = req(port, "/api/v1/sync", method="POST", token=admin,
+                         body=dict(base_dev, clientId="dev-new-0002"))
+        check("重装后同指纹再次同步成功", code == 200 and j.get("ok") is True, j)
+        code, j, _ = req(port, "/api/v1/devices", token=admin)
+        ids = [d.get("client_id") for d in j.get("items", [])]
+        check("重装后认回同一台设备", "dev-new-0002" in ids and "dev-old-0001" not in ids, ids)
+        check("设备列表带指纹短码与备份数",
+              any(d.get("deviceKeyShort") == "abcdef12" and "snapshots" in d
+                  for d in j.get("items", [])), j.get("items"))
+        code, j, _ = req(port, "/api/v1/sync", method="POST", token=admin,
+                         body={"clientId": "dev-third-0003", "deviceKey": "9999888877776666",
+                               "deviceName": "备用 Chrome", "browser": "Google Chrome 130",
+                               "tree": tree_dev})
+        code, j, _ = req(port, "/api/v1/devices/merge", method="POST", token=admin,
+                         body={"from": "dev-third-0003", "to": "dev-new-0002"})
+        check("合并重复设备成功", code == 200 and j.get("ok") is True, j)
+        code, j, _ = req(port, "/api/v1/devices", token=admin)
+        ids = [d.get("client_id") for d in j.get("items", [])]
+        check("合并后源设备消失", "dev-third-0003" not in ids and "dev-new-0002" in ids, ids)
+        code, j, _ = req(port, "/api/v1/devices/merge", method="POST", token=admin,
+                         body={"from": "dev-new-0002", "to": "dev-new-0002"})
+        check("拒绝合并到自己", code == 400, j)
+        code, j, _ = req(port, "/api/v1/devices/merge", method="POST", token=admin,
+                         body={"from": "not-exist", "to": "dev-new-0002"})
+        check("合并不存在的设备报错", code == 400, j)
 
     finally:
         proc.terminate()

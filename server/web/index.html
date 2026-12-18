@@ -70,59 +70,47 @@
       <span class="wide"><b id="statLast">—</b> 同步</span>
     </div>
     <div class="topbar-right">
-      <span class="version" id="versionTag">v1.4.0</span>
+      <span class="version" id="versionTag">v1.0.0</span>
       <span id="userTag" class="user-tag">—</span>
       <button id="logoutBtn" class="btn ghost small">退出</button>
     </div>
   </header>
 
   <main class="container">
-    <details class="connect" id="connectCard">
-      <summary>
+    <section class="connect" id="connectCard">
+      <div class="connect-head">
         <span class="connect-ico" aria-hidden="true">◎</span>
         <strong>连接浏览器插件</strong>
         <span class="sum-meta" id="connectSummary">地址自动识别</span>
         <span class="grow"></span>
-        <button id="copyConfigBtn" class="btn primary small">复制插件配置</button>
-        <span class="chev">▾</span>
-      </summary>
-      <div class="connect-body">
-        <p class="note" id="accessNote">地址由服务端按当前访问方式自动识别，无需填写；复制配置后在插件设置页粘贴，再输入一次密码即可。</p>
-        <div class="copy-grid">
-          <div class="kv">
-            <label>插件主地址</label>
-            <div class="copy-row">
-              <input id="serverAddr" readonly>
-              <button class="btn small" data-copy="serverAddr">复制</button>
-            </div>
-          </div>
-          <div class="kv">
-            <label>登录账号</label>
-            <div class="copy-row">
-              <input id="usernameView" readonly>
-              <button class="btn small" data-copy="usernameView">复制</button>
-            </div>
-          </div>
-          <div class="kv" id="altRow">
-            <label>备用地址</label>
-            <div class="copy-row">
-              <input id="altAddr" readonly>
-              <button class="btn small" data-copy="altAddr">复制</button>
-            </div>
-          </div>
-        </div>
-        <div class="fold-row">
-          <details class="sub">
-            <summary>全部候选地址（<span id="addrCount">0</span>）</summary>
-            <div id="addressList" class="address-list"></div>
-          </details>
-          <details class="sub">
-            <summary>将复制的 JSON</summary>
-            <pre id="configPreview">载入中…</pre>
-          </details>
-        </div>
+        <button id="saveNetBtn" class="btn primary small">保存地址</button>
       </div>
-    </details>
+      <div class="connect-body">
+        <div class="net-grid">
+          <div class="net-item">
+            <label for="lanUrlInput">内网地址 <span class="dim">已按检测结果自动填好，端口沿用 8765</span></label>
+            <input id="lanUrlInput" type="text" spellcheck="false"
+                   placeholder="http://192.168.1.10:8765">
+          </div>
+          <div class="net-item">
+            <label for="wanUrlInput">外网地址 <span class="dim">可选 · 域名 + 端口，如 :8765</span></label>
+            <input id="wanUrlInput" type="text" spellcheck="false"
+                   placeholder="https://fav.example.com:8765">
+          </div>
+        </div>
+
+        <div id="portNotice" class="net-hints"></div>
+
+        <div class="connect-foot">
+          <span class="muted small" id="accessNote">账号密码由用户在插件面板里自己填，这里只存地址。</span>
+          <span class="grow"></span>
+          <span class="muted small" id="addrCountWrap">候选地址 <span id="addrCount">0</span> 个</span>
+          <button class="btn small" id="addrToggle">查看</button>
+        </div>
+
+        <div id="addressList" class="address-list hidden"></div>
+      </div>
+    </section>
 
     <nav class="tabs" id="tabs">
       <button class="tab active" data-tab="devices">设备</button>

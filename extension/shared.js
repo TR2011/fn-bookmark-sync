@@ -1,4 +1,4 @@
-/* 公共配置、账号登录、网络请求与书签工具 —— service worker / popup / options 共用 */
+/* 公共配置、账号登录、网络请求与书签工具 —— service worker 与插件面板共用 */
 
 export const DEFAULTS = {
   serverUrl: '',        // 主地址：通常是 NAS 内网 IP + 8765
@@ -10,12 +10,13 @@ export const DEFAULTS = {
   sessionUser: '',      // 当前登录成功的用户名（用于界面展示）
   sessionExpiresAt: 0,  // 会话过期时间（毫秒时间戳）
   deviceName: '',
-  autoSync: true,
+  autoSync: false,      // v1.0.0：默认不自动同步，只在用户点「立即同步」时上传
   intervalMinutes: 15,
-  syncOnChange: true,
+  syncOnChange: false,  // 变动即同步同属自动同步，默认关闭
   pullEnabled: false,
   pullFolderId: '',
   clientId: '',
+  deviceKey: '',        // 设备指纹：插件重装/升级后用它认回同一台设备
   activeEndpoint: '',   // 运行时缓存：当前探测到的可用基址（含反代路径）
   activeAt: 0,
   activeKind: ''        // primary / alternate / cached
@@ -32,7 +33,7 @@ const SESSION_MARGIN = 60 * 1000;            // 会话剩余不足 1 分钟即�
  * 匹配顺序很关键：Chromium 分支的 UA 普遍同时含 Chrome/<ver> 和自有标识
  * （Edge 的 Edg/、Opera 的 OPR/、Vivaldi 的 Vivaldi/ 等），必须先匹配自有
  * 标识，否则一律会被认成 Chrome。Brave 近年不再在 UA 暴露品牌，会显示成
- * Chrome，属已知限制，可在设置页自行改设备名。
+ * Chrome，属已知限制，可在插件面板自行改设备名。
  */
 export function detectBrowser(ua) {
   const s = String(ua || '');
@@ -70,12 +71,38 @@ export function defaultDeviceName() {
   return detectBrowser(ua).brand + ' · ' + os;
 }
 
+/**
+ * 设备指纹：同一台机器 + 同一个浏览器配置算出同一个值。
+ * 插件升级、卸载重装后 clientId 会重新生成，只有带上指纹服务端才能认回
+ * 原来的设备记录（书签、备份、日志都跟着走），不再冒出「重复设备」。
+ * 只用稳定的环境特征，不含插件版本号，所以升级不会改变指纹。
+ */
+export async function computeDeviceKey() {
+  const scr = (typeof screen !== 'undefined' && screen)
+    ? screen.width + 'x' + screen.height + '@' + (screen.colorDepth || 0) : '';
+  const seed = [
+    detectBrowser(navigator.userAgent || '').brand,
+    navigator.platform || '',
+    String(navigator.hardwareConcurrency || ''),
+    scr,
+    (navigator.language || ''),
+    (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) { return ''; } })()
+  ].join('|');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(seed));
+  return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0'))
+    .join('').slice(0, 32);
+}
+
 export async function getConfig() {
   const cfg = await chrome.storage.local.get(Object.keys(DEFAULTS));
   const merged = { ...DEFAULTS, ...cfg };
   if (!merged.clientId) {
     merged.clientId = crypto.randomUUID();
     await chrome.storage.local.set({ clientId: merged.clientId });
+  }
+  if (!merged.deviceKey) {
+    merged.deviceKey = await computeDeviceKey();
+    await chrome.storage.local.set({ deviceKey: merged.deviceKey });
   }
   if (!merged.deviceName) merged.deviceName = defaultDeviceName();
   return merged;
@@ -102,6 +129,22 @@ export function normalizeServerUrl(raw) {
   return u.origin + (p && p !== '/' ? p : '');
 }
 
+/** 地址里是否显式写了端口（http/https 默认端口不算）。 */
+export function hasExplicitPort(raw) {
+  try {
+    return !!new URL(raw).port;
+  } catch (e) {
+    return false;
+  }
+}
+
+/** 给没写端口的地址补上服务端端口（默认 8765），保留协议与路径前缀。 */
+export function withDefaultPort(raw, port = 8765) {
+  const base = normalizeServerUrl(raw);
+  if (!base || hasExplicitPort(base)) return base;
+  return base.replace(/^(https?:\/\/)(\[[^\]]+\]|[^\/:?#]+)/i, `$1$2:${port}`);
+}
+
 /** 地址是否经过飞牛统一网关（/app/...）。网关通道需要浏览器已登录 NAS。 */
 export function looksLikeGateway(cfg) {
   return [cfg && cfg.serverUrl, cfg && cfg.serverUrlAlt,
@@ -110,46 +153,13 @@ export function looksLikeGateway(cfg) {
 }
 
 export function isConfigured(cfg) {
-  return !!(normalizeServerUrl(cfg.serverUrl) &&
+  // 内网 / 外网填任意一个即可（只在外网用的人不必填内网）
+  const hasAddress = [cfg.serverUrl, cfg.serverUrlAlt,
+                      ...(Array.isArray(cfg.serverUrls) ? cfg.serverUrls : [])]
+    .some(u => !!normalizeServerUrl(u));
+  return !!(hasAddress &&
             String(cfg.username || '').trim() &&
             String(cfg.password || ''));
-}
-
-/**
- * 解析管理端「复制插件配置」生成的 JSON。
- * 只接受地址与用户名，不读取密码（配置里本来也不含密码）。
- * 返回可直接传给 saveConfig / SAVE_CONFIG 的补丁对象。
- */
-export function parsePluginConfig(raw) {
-  let text = String(raw || '').trim();
-  if (!text) throw new Error('请先粘贴从飞牛管理界面复制的插件配置');
-  const first = text.indexOf('{');
-  const last = text.lastIndexOf('}');
-  if (first < 0 || last <= first) throw new Error('内容不是 JSON 配置，请在管理界面点「复制插件配置」');
-  let obj;
-  try {
-    obj = JSON.parse(text.slice(first, last + 1));
-  } catch (e) {
-    throw new Error('配置解析失败：请完整复制管理界面显示的配置内容');
-  }
-  const primary = normalizeServerUrl(obj.serverUrl);
-  if (!primary) throw new Error('配置里缺少有效的 serverUrl，请重新复制');
-  const seen = new Set([primary]);
-  const extra = [];
-  const add = (rawUrl) => {
-    const u = normalizeServerUrl(rawUrl);
-    if (u && !seen.has(u)) { seen.add(u); extra.push(u); }
-  };
-  add(obj.serverUrlAlt);
-  for (const u of (Array.isArray(obj.serverUrls) ? obj.serverUrls : [])) add(u);
-  const patch = {
-    serverUrl: primary,
-    serverUrlAlt: extra.length ? extra[0] : '',
-    serverUrls: extra.slice(1)
-  };
-  if (obj.username) patch.username = String(obj.username).trim();
-  if (obj.deviceName) patch.deviceName = String(obj.deviceName).trim();
-  return patch;
 }
 
 /* ------------------------------------------------------------------ */
@@ -171,8 +181,12 @@ export function endpointCandidates(cfg) {
   if (cfg.activeEndpoint) push(cfg.activeEndpoint, 'cached');
   push(cfg.serverUrl, 'primary');
   push(cfg.serverUrlAlt, 'alternate');
-  // 管理端「复制插件配置」会附带全部候选地址；逐个探测，任一可达即可，
-  // 用户完全不需要判断该填内网 IP、直连端口还是统一登录地址的反代路径。
+  // 外网地址漏写端口时补一个 :8765 候选：端口映射直连照样能连上，
+  // 走 80/443 反代的写法（不带端口）也继续有效。
+  const wan = normalizeServerUrl(cfg.serverUrlAlt);
+  if (wan && !hasExplicitPort(wan)) {
+    push(withDefaultPort(wan), 'alternate');
+  }
   for (const raw of (Array.isArray(cfg.serverUrls) ? cfg.serverUrls : []).slice(0, 8)) {
     push(raw, 'extra');
   }
@@ -181,8 +195,8 @@ export function endpointCandidates(cfg) {
 
 export function endpointLabel(kind) {
   return {
-    primary: '主地址（管理页当前地址）',
-    alternate: '备用地址（局域网直连）',
+    primary: '内网地址（优先）',
+    alternate: '外网地址（备用）',
     extra: '配置中的附加候选地址',
     unreachable: '全部地址不可达'
   }[kind] || '上次可用地址';
@@ -316,7 +330,7 @@ export async function loginRequest(base, username, password, timeout) {
     throw new Error('登录接口返回了非 JSON 内容（HTTP ' + resp.status +
                     '）：若使用飞牛统一网关地址，请先在当前浏览器中登录飞牛 NAS 再重试');
   }
-  if (resp.status === 401) throw new Error('用户名或密码错误，请在插件设置页检查');
+  if (resp.status === 401) throw new Error('用户名或密码错误，请在插件面板检查');
   if (!resp.ok || data.ok === false || !data.token) {
     throw new Error(data.error || ('登录失败（HTTP ' + resp.status + '）'));
   }
@@ -342,7 +356,7 @@ export async function getSession(cfg, force = false, baseOverride = '') {
     base = ep.base;
   }
   if (!String(cfg.username || '').trim() || !String(cfg.password || '')) {
-    throw new Error('尚未配置用户名和密码，请先打开设置页');
+    throw new Error('尚未配置用户名和密码，请点浏览器工具栏的插件图标打开面板');
   }
   const data = await loginRequest(base, cfg.username, cfg.password);
   return data.token;
@@ -354,7 +368,7 @@ function unreachableError(failures) {
 
 export async function apiRequest(cfg, path, options = {}) {
   if (!isConfigured(cfg)) {
-    throw new Error('尚未配置服务器地址或用户名密码，请先打开设置页');
+    throw new Error('尚未配置服务器地址或用户名密码，请点浏览器工具栏的插件图标打开面板');
   }
 
   const ep = await resolveEndpoint(cfg);
