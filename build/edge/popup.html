@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<link rel="stylesheet" href="popup.css">
+<title>Fn收藏夹同步</title>
+</head>
+<body>
+<div class="panel">
+  <header class="bar">
+    <span class="logo">
+      <svg viewBox="0 0 64 64" width="15" height="15" aria-hidden="true">
+        <path d="M18 12h28v40L32 43 18 52z" fill="currentColor"/>
+        <path d="M32 38l6.2-10h-3.4V18h-5.6v10h-3.4z" fill="#0f7b6c"/>
+      </svg>
+    </span>
+    <strong class="name">Fn收藏夹同步</strong>
+    <span id="stateBadge" class="state idle"><i></i><span id="stateText">检查中…</span></span>
+    <span class="grow"></span>
+    <button id="webBtn" class="btn tiny" title="在浏览器打开 NAS 管理界面">管理界面</button>
+    <span id="version" class="ver">v1.0.0</span>
+  </header>
+
+  <div id="notice" class="notice hidden"></div>
+
+  <div class="cols">
+    <!-- ① 连接 -->
+    <section class="card">
+      <h2>连接 NAS</h2>
+      <div class="frow">
+        <label class="fl" for="serverUrl">内网地址 <span class="dim">含端口 8765</span></label>
+        <input id="serverUrl" type="text" spellcheck="false" placeholder="http://192.168.1.10:8765">
+      </div>
+      <div class="frow">
+        <label class="fl" for="serverUrlAlt">外网地址 <span class="dim">域名 + 端口，如 :8765</span></label>
+        <input id="serverUrlAlt" type="text" spellcheck="false" placeholder="https://fav.example.com:8765">
+      </div>
+
+      <div class="pair">
+        <div>
+          <label class="fl" for="username">账号</label>
+          <input id="username" type="text" spellcheck="false" autocomplete="username" placeholder="应用账号，自己填">
+        </div>
+        <div>
+          <label class="fl" for="password">密码</label>
+          <div class="inline">
+            <input id="password" type="password" autocomplete="current-password" placeholder="本应用密码">
+            <button id="togglePassword" class="btn tiny">显示</button>
+          </div>
+        </div>
+      </div>
+
+      <label class="fl" for="deviceName">设备名称 <span class="dim" id="deviceHint">与本浏览器绑定</span></label>
+      <input id="deviceName" type="text" placeholder="自动识别，如 Chrome · Windows" title="插件重装或升级后仍按设备指认识回这台设备">
+
+      <div class="row end">
+        <button id="testBtn" class="btn small">测试连接</button>
+        <button id="saveBtn" class="btn small primary">保存并同步</button>
+      </div>
+    </section>
+
+    <!-- ② 策略 -->
+    <section class="card">
+      <h2>同步策略</h2>
+      <label class="switch">
+        <input type="checkbox" id="autoSync">
+        <span><b>定时自动同步</b><small>默认关闭，手动点右侧「立即同步」</small></span>
+      </label>
+
+      <div class="fl">同步间隔</div>
+      <div class="seg" id="intervalSeg" role="group" aria-label="同步间隔">
+        <button type="button" data-min="5">5 分</button>
+        <button type="button" data-min="15">15 分</button>
+        <button type="button" data-min="30">30 分</button>
+        <button type="button" data-min="60">1 时</button>
+        <button type="button" data-min="180">3 时</button>
+        <button type="button" data-min="720">12 时</button>
+      </div>
+      <input type="hidden" id="interval" value="15">
+
+      <label class="switch">
+        <input type="checkbox" id="syncOnChange">
+        <span><b>收藏夹变动即同步</b><small>增删改后 3 秒内上传</small></span>
+      </label>
+      <label class="switch">
+        <input type="checkbox" id="pullEnabled">
+        <span><b>同步时拉取其他设备</b><small>导入「来自飞牛 NAS」，自动去重</small></span>
+      </label>
+      <div id="strategyState" class="save-state">改动即时保存</div>
+    </section>
+
+    <!-- ③ 状态 -->
+    <section class="card">
+      <h2>运行状态</h2>
+      <div class="kv"><span>账号</span><b id="userTag">—</b></div>
+      <div class="kv"><span>通道</span><b id="channelTag" class="mono">—</b></div>
+      <div class="kv"><span>上次同步</span><b id="lastSync">尚未同步</b></div>
+      <div class="kv"><span>本机 / 云端</span><b><span id="localCount">—</span> / <span id="cloudCount">—</span></b></div>
+      <div class="kv"><span>设备</span><b id="deviceCount">—</b></div>
+
+      <button id="syncBtn" class="btn primary full">立即同步</button>
+
+      <div id="errorBox" class="msg bad hidden"></div>
+      <div id="okBox" class="msg good hidden"></div>
+
+      <div class="row end">
+        <button id="refreshBtn" class="btn tiny">刷新</button>
+        <button id="resetBtn" class="btn tiny danger">重置设备 ID</button>
+      </div>
+    </section>
+  </div>
+
+  <footer class="foot">
+    <div class="foot-block">
+      <b>历史备份</b>
+      <div id="snapChips" class="chips"><span class="dim tiny">载入中…</span></div>
+      <button id="restoreBtn" class="btn tiny" disabled>拉回</button>
+    </div>
+    <div class="foot-block">
+      <b>其他设备</b>
+      <div id="pullDevices" class="chips"></div>
+      <button id="pullBtn" class="btn tiny" disabled>拉取</button>
+    </div>
+  </footer>
+</div>
+<script type="module" src="popup.js"></script>
+</body>
+</html>
