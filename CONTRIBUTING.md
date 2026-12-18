@@ -81,10 +81,10 @@ bash   tools/build.sh                                # 在 NAS / Linux / WSL 上
 
 | 标识 | 位置 | 改动后果 |
 | --- | --- | --- |
-| `appname = edge-bookmarks` | `fpk/manifest`、桌面入口、插件配置 | fnOS 会当成新应用，旧书签数据留在原目录 |
-| 路径前缀 `/app/edge-bookmarks` | 统一网关地址、`EB_GATEWAY_PREFIX`、反代规则、文档 | 同上；网关与反代全部失效 |
+| `appname = fn-bookmark-sync` | `fpk/manifest`、桌面入口、插件配置 | fnOS 会当成新应用，旧书签数据留在原目录 |
+| 路径前缀 `/app/fn-bookmark-sync` | 统一网关地址、`FN_GATEWAY_PREFIX`、反代规则、文档 | 同上；网关与反代全部失效 |
 | `edgebm` 专用用户 / 组 | 安装钩子、数据卷属主 | 权限失效，服务无法读写数据 |
-| `EdgeBookmarks.sc` | `config/resource` 端口放行 | 飞牛端口配置引用它，8765 不再放行 |
+| `fn-bookmark-sync.sc` | `config/resource` 端口放行 | 飞牛端口配置引用它，8765 不再放行 |
 | `bookmarks(user_id, url_key)` 唯一约束 | SQLite `bookmarks` 表 | 破坏去重与多用户隔离 |
 | URL 规范化规则（`normalize_url` / `url_key`） | 服务端 | 破坏去重，导致同步循环或数据重复 |
 

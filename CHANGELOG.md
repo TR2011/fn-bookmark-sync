@@ -8,7 +8,7 @@
 
 ### 服务端（fnOS 应用）
 
-- 零第三方依赖的 Python 标准库服务，按 fnOS 规范打包为 `.fpk`：`run-as=package`、不申请 root、端口三处一致（`manifest` / `config/resource` / `EdgeBookmarks.sc` 均为 `8765`）、`os_min_version=1.1.3100`、`desktop_applaunch` 走统一网关入口。
+- 零第三方依赖的 Python 标准库服务，按 fnOS 规范打包为 `.fpk`：`run-as=package`、不申请 root、端口三处一致（`manifest` / `config/resource` / `fn-bookmark-sync.sc` 均为 `8765`）、`os_min_version=1.1.3100`、`desktop_applaunch` 走统一网关入口。
 - 多用户隔离：账号密码登录（PBKDF2-HMAC-SHA256 加盐）、按用户独立的设备 / 书签 / 快照 / 日志；网址自动去重、回收站、快照管理与 HTML / CSV / JSON 导出。
 - 内外网地址可配：管理端填**内网地址**（按检测结果自动填好，端口沿用 8765）与**外网地址**（域名 + 端口，只有 80/443 反代才可省端口）；`GET/POST /api/v1/network`，写入仅管理员；留空则沿用自动识别。
 - 端口与反代提醒常驻：未填外网地址、外网漏写端口、直连 8765 暴露、走反代路径、本机端口被占用都会逐条给出说明；反代只提示「用反代」并说明需透传 `Host` / `X-Forwarded-Proto` / `X-Forwarded-Prefix`，不再推荐具体软件。

@@ -9,9 +9,9 @@ ETC="${TRIM_PKGETC:-$BASE/etc}"
 VAR="${TRIM_PKGVAR:-$BASE/var}"
 PORT="${TRIM_SERVICE_PORT:-8765}"
 # 统一网关：gatewaySocket 只写文件名，实际路径落在 ${TRIM_APPDEST} 下。
-# TRIM_APPDEST 即 /var/apps/edge-bookmarks/target，因此最终为 .../target/app.sock
+# TRIM_APPDEST 即 /var/apps/fn-bookmark-sync/target，因此最终为 .../target/app.sock
 GATEWAY_SOCKET="$DEST/app.sock"
-GATEWAY_PREFIX_PATH="/app/edge-bookmarks"
+GATEWAY_PREFIX_PATH="/app/fn-bookmark-sync"
 PIDFILE="$VAR/server.pid"
 LOGFILE="$VAR/server.log"
 PYTHON=""
@@ -93,14 +93,14 @@ case "${1:-}" in
             fail "缺少服务程序 $DEST/bin/server.py，安装包可能不完整。"
         fi
 
-        export EB_HOST=0.0.0.0
-        export EB_PORT="$PORT"
-        export EB_DATA_DIR="$VAR"
-        export EB_CONFIG="$ETC/config.json"
-        export EB_WEB_DIR="$DEST/web"
+        export FN_HOST=0.0.0.0
+        export FN_PORT="$PORT"
+        export FN_DATA_DIR="$VAR"
+        export FN_CONFIG="$ETC/config.json"
+        export FN_WEB_DIR="$DEST/web"
         # 统一网关链路：cmd/main → 服务端监听 Unix Socket → 飞牛按 gatewayPrefix 转发
-        export EB_GATEWAY_SOCKET="$GATEWAY_SOCKET"
-        export EB_GATEWAY_PREFIX="$GATEWAY_PREFIX_PATH"
+        export FN_GATEWAY_SOCKET="$GATEWAY_SOCKET"
+        export FN_GATEWAY_PREFIX="$GATEWAY_PREFIX_PATH"
         rm -f "$GATEWAY_SOCKET" 2>/dev/null || true   # 重启时清掉陈旧 socket
         # 不再读取 TRIM_DATA_SHARE_PATHS：config/resource 不声明 data-share，
         # 该变量永远为空，留着只会误导（书签 HTML 备份写在 $VAR/exports 内）。

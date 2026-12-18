@@ -21,7 +21,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVER = ROOT / "server" / "server.py"
-PREFIX = "/app/edge-bookmarks"
+PREFIX = "/app/fn-bookmark-sync"
 PASS, FAIL = [], []
 
 ADMIN_HEADERS = {"X-Trim-Userid": "1000", "X-Trim-Username": "admin", "X-Trim-Isadmin": "true"}
@@ -85,7 +85,7 @@ def static_checks():
     print("\n— FPK 桌面入口与命名（单图标） —")
     cfg = json.loads((ROOT / "fpk/app/ui/config").read_text(encoding="utf-8"))[".url"]
     check("桌面只保留一个图标", len(cfg) == 1, list(cfg.keys()))
-    main_entry = cfg["edge-bookmarks.main"]
+    main_entry = cfg["fn-bookmark-sync.main"]
     check("图标名称为 Fn收藏夹同步", main_entry.get("title") == "Fn收藏夹同步")
     check("点开自动弹出新页面(type=url)", main_entry.get("type") == "url")
     check("声明 gatewayPrefix", main_entry.get("gatewayPrefix") == PREFIX)
@@ -94,7 +94,7 @@ def static_checks():
     check("不声明独立 port", "port" not in main_entry)
     check("入口 url 与前缀一致", main_entry.get("url") == PREFIX)
     check("移除内嵌与直连兜底入口",
-          "edge-bookmarks.newwin" not in cfg and "edge-bookmarks.direct" not in cfg)
+          "fn-bookmark-sync.newwin" not in cfg and "fn-bookmark-sync.direct" not in cfg)
 
     manifest = (ROOT / "fpk/manifest").read_text(encoding="utf-8")
     check("manifest 版本 1.0.0", "version=1.0.0" in manifest)
@@ -102,15 +102,15 @@ def static_checks():
           "os_min_version=1.1.3100" in manifest)
     check("manifest 显示名 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
     check("desktop_applaunchname 指向唯一入口",
-          "desktop_applaunchname=edge-bookmarks.main" in manifest)
+          "desktop_applaunchname=fn-bookmark-sync.main" in manifest)
     check("保留 service_port 给插件直连", "service_port=8765" in manifest)
     check("未声明 install_dep_apps", "install_dep_apps" not in manifest)
 
     cmd = (ROOT / "fpk/cmd/main").read_text(encoding="utf-8")
     check("cmd/main 不再生成 token.txt", "--print-token" not in cmd)
     check("cmd/main 清理旧令牌文件", "rm -f \"$ETC/token.txt\"" in cmd)
-    check("cmd/main 导出 EB_GATEWAY_SOCKET", "export EB_GATEWAY_SOCKET" in cmd)
-    check("cmd/main 导出 EB_GATEWAY_PREFIX", "export EB_GATEWAY_PREFIX" in cmd)
+    check("cmd/main 导出 FN_GATEWAY_SOCKET", "export FN_GATEWAY_SOCKET" in cmd)
+    check("cmd/main 导出 FN_GATEWAY_PREFIX", "export FN_GATEWAY_PREFIX" in cmd)
     check("cmd/main 停止时清理 socket", cmd.count("rm -f \"$GATEWAY_SOCKET\"") >= 2)
 
     src = (ROOT / "server/server.py").read_text(encoding="utf-8")
@@ -335,20 +335,20 @@ def static_checks():
     check("新增多浏览器支持文档", (ROOT / "docs/多浏览器支持.md").is_file())
 
     print("\n— 前缀工具函数 —")
-    old = os.environ.get("EB_PROXY_PREFIXES")
-    os.environ["EB_PROXY_PREFIXES"] = "/eb-api,/nested/proxy"
+    old = os.environ.get("FN_PROXY_PREFIXES")
+    os.environ["FN_PROXY_PREFIXES"] = "/fn-api,/nested/proxy"
     try:
         from importlib.machinery import SourceFileLoader
-        m = SourceFileLoader("eb_prefix_mod", str(SERVER)).load_module()
+        m = SourceFileLoader("fn_prefix_mod", str(SERVER)).load_module()
         check("configured_prefixes 含自定义前缀",
-              "/eb-api" in m.configured_prefixes() and
+              "/fn-api" in m.configured_prefixes() and
               "/nested/proxy" in m.configured_prefixes())
         check("auto_prefix 识别反代 API 路径",
-              m.auto_prefix("/eb-api/api/v1/health") == ("/eb-api", "/api/v1/health"))
+              m.auto_prefix("/fn-api/api/v1/health") == ("/fn-api", "/api/v1/health"))
         check("auto_prefix 识别反代首页",
-              m.auto_prefix("/eb-api/") == ("/eb-api", "/"))
+              m.auto_prefix("/fn-api/") == ("/fn-api", "/"))
         check("auto_prefix 识别无尾斜杠首页",
-              m.auto_prefix("/eb-api") == ("/eb-api", "/"))
+              m.auto_prefix("/fn-api") == ("/fn-api", "/"))
         check("auto_prefix 不误判直连 API", m.auto_prefix("/api/v1/health")[0] == "")
         check("auto_prefix 不误判直连静态资源", m.auto_prefix("/style.css")[0] == "")
         check("auto_prefix 不误判 app.js", m.auto_prefix("/app.js")[0] == "")
@@ -368,37 +368,37 @@ def static_checks():
               m.url_key("https://a.com/?a=1") != m.url_key("https://a.com/?a=2"))
         check("拒绝 javascript 伪协议", m.valid_bookmark_url("javascript:alert(1)") is False)
         check("接受普通 https 网址", m.valid_bookmark_url("https://a.com/x") is True)
-        # 回归：用户从 https://<域名>:9443/app/edge-bookmarks 打开管理页，
-        # 但 NAS 上并没有 /eb-api 反代（实测 404）。旧版会把 /eb-api 当主地址。
-        os.environ.pop("EB_PROXY_PREFIXES", None)
-        info = m.plugin_addresses({"port": 8765}, "/app/edge-bookmarks/",
+        # 回归：用户从 https://<域名>:9443/app/fn-bookmark-sync 打开管理页，
+        # 但 NAS 上并没有 /fn-api 反代（实测 404）。旧版会把 /fn-api 当主地址。
+        os.environ.pop("FN_PROXY_PREFIXES", None)
+        info = m.plugin_addresses({"port": 8765}, "/app/fn-bookmark-sync/",
                                   {"Host": "nas.example.com:9443",
                                    "X-Forwarded-Proto": "https"}, True)
         check("统一网关访问：主地址就是当前管理页地址",
-              info["primary"] == "https://nas.example.com:9443/app/edge-bookmarks",
+              info["primary"] == "https://nas.example.com:9443/app/fn-bookmark-sync",
               info["primary"])
         check("pageUrl 与 primary 一致", info["pageUrl"] == info["primary"])
         check("isGatewayPage 为真", info["isGatewayPage"] is True)
-        check("不再凭空下发未配置的 /eb-api 路径",
-              all("/eb-api" not in u for u in info["urls"]), info["urls"])
+        check("不再凭空下发未配置的 /fn-api 路径",
+              all("/fn-api" not in u for u in info["urls"]), info["urls"])
         check("网关地址进入候选池供插件探测",
-              any("/app/edge-bookmarks" in u for u in info["urls"]), info["urls"])
+              any("/app/fn-bookmark-sync" in u for u in info["urls"]), info["urls"])
         check("局域网直连作为兜底候选",
               any(u.startswith("http://") and u.endswith(":8765") for u in info["urls"]))
         check("地址三元组不含账号密码",
               "username" not in m.plugin_config(info) and "password" not in str(m.plugin_config(info)))
-        os.environ["EB_PROXY_PREFIXES"] = "/eb-api"
-        info2 = m.plugin_addresses({"port": 8765}, "/app/edge-bookmarks/",
+        os.environ["FN_PROXY_PREFIXES"] = "/fn-api"
+        info2 = m.plugin_addresses({"port": 8765}, "/app/fn-bookmark-sync/",
                                    {"Host": "nas.example.com:9443",
                                     "X-Forwarded-Proto": "https"}, True)
         check("仅显式配置反代时才下发该路径",
-              any(u.endswith("/eb-api") for u in info2["urls"]), info2["urls"])
+              any(u.endswith("/fn-api") for u in info2["urls"]), info2["urls"])
         check("恶意 Host 头被过滤", m.safe_host('evil"><script>.com') == "")
     finally:
         if old is None:
-            os.environ.pop("EB_PROXY_PREFIXES", None)
+            os.environ.pop("FN_PROXY_PREFIXES", None)
         else:
-            os.environ["EB_PROXY_PREFIXES"] = old
+            os.environ["FN_PROXY_PREFIXES"] = old
 
 
 def main():
@@ -408,7 +408,7 @@ def main():
     root = Path(tmp.name)
     sock = root / "app.sock"
     env = dict(os.environ)
-    env["EB_GATEWAY_PREFIX"] = PREFIX
+    env["FN_GATEWAY_PREFIX"] = PREFIX
     cmd = [sys.executable, str(SERVER), "--host", "127.0.0.1",
            "--port", str(port), "--gateway-test-port", str(gw),
            "--gateway-socket", str(sock), "--data", str(root / "data"),
@@ -492,22 +492,22 @@ def main():
         check("配置不含密码与令牌",
               "password" not in str(j.get("config")) and "token" not in str(j.get("config")))
         check("地址列表不含网关前缀",
-              all("/app/edge-bookmarks" not in str(a.get("url")) for a in j.get("addresses", [])))
+              all("/app/fn-bookmark-sync" not in str(a.get("url")) for a in j.get("addresses", [])))
         code, j, _ = req(gw, PREFIX + "/api/v1/plugin-config", token=admin,
                          headers=ADMIN_HEADERS)
         check("网关通道给出配置", code == 200 and j.get("channel") == "gateway")
         check("网关通道主地址就是当前管理页地址",
-              str(j.get("serverUrl", "")).endswith("/app/edge-bookmarks"), j.get("serverUrl"))
+              str(j.get("serverUrl", "")).endswith("/app/fn-bookmark-sync"), j.get("serverUrl"))
         check("网关通道 pageUrl 与主地址一致", j.get("pageUrl") == j.get("serverUrl"))
-        check("网关通道不再猜测未配置的 /eb-api",
-              "/eb-api" not in str(j.get("serverUrl")), j.get("serverUrl"))
-        code, j, _ = req(port, "/eb-api/api/v1/plugin-config", token=admin)
-        check("零配置反代 A 自动带出 /eb-api 地址",
-              j.get("serverUrl", "").endswith("/eb-api"), j.get("serverUrl"))
+        check("网关通道不再猜测未配置的 /fn-api",
+              "/fn-api" not in str(j.get("serverUrl")), j.get("serverUrl"))
+        code, j, _ = req(port, "/fn-api/api/v1/plugin-config", token=admin)
+        check("零配置反代 A 自动带出 /fn-api 地址",
+              j.get("serverUrl", "").endswith("/fn-api"), j.get("serverUrl"))
         code, j, _ = req(port, "/api/v1/plugin-config", token=admin,
-                         headers={"X-Forwarded-Prefix": "/eb-api"})
+                         headers={"X-Forwarded-Prefix": "/fn-api"})
         check("模式 B 反代头补回地址",
-              j.get("serverUrl", "").endswith("/eb-api"), j.get("serverUrl"))
+              j.get("serverUrl", "").endswith("/fn-api"), j.get("serverUrl"))
         code, j, _ = req(port, "/api/v1/plugin-config", token=admin,
                          headers={"X-Forwarded-Prefix": '/"><script>alert(1)</script>'})
         check("恶意前缀不进入插件配置", "<script>" not in str(j.get("serverUrl")))
@@ -543,11 +543,11 @@ def main():
                          body={"lanUrl": "http://user:pw@192.168.1.10:8765"})
         check("拒绝带账号密码的地址", code == 400)
         code, _, _ = req(port, "/api/v1/network", method="POST", token=admin,
-                         body={"wanUrl": "https://nas.example.com/eb-api?x=1"})
+                         body={"wanUrl": "https://nas.example.com/fn-api?x=1"})
         check("拒绝带查询串的地址", code == 400)
         code, j, _ = req(port, "/api/v1/network", method="POST", token=admin,
                          body={"lanUrl": "192.168.1.10:8765",
-                               "wanUrl": "https://nas.example.com/eb-api"})
+                               "wanUrl": "https://nas.example.com/fn-api"})
         check("保存内外网地址（省略协议自动补 http）",
               code == 200 and j["network"]["lanUrl"] == "http://192.168.1.10:8765",
               j.get("network"))
@@ -558,7 +558,7 @@ def main():
         check("插件主地址 = 配置的内网地址",
               j.get("serverUrl") == "http://192.168.1.10:8765", j.get("serverUrl"))
         check("插件备用地址 = 配置的外网地址",
-              j.get("serverUrlAlt") == "https://nas.example.com/eb-api", j.get("serverUrlAlt"))
+              j.get("serverUrlAlt") == "https://nas.example.com/fn-api", j.get("serverUrlAlt"))
         check("配置后不再标记为自动识别", j.get("autoDetected") is False)
         check("地址列表按 内网→外网→当前页 排序",
               [a.get("kind") for a in j.get("addresses", [])][:3] == ["lan", "wan", "page"],
@@ -606,7 +606,7 @@ def main():
 
         print("\n— Unix Socket 能力降级 —")
         import importlib.util
-        spec = importlib.util.spec_from_file_location("eb_server_mod", str(SERVER))
+        spec = importlib.util.spec_from_file_location("fn_server_mod", str(SERVER))
         mod = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mod)
         check("本机 HAS_AF_UNIX 检测结果明确", isinstance(mod.HAS_AF_UNIX, bool), mod.HAS_AF_UNIX)
@@ -620,25 +620,25 @@ def main():
             check("有 AF_UNIX 时 socket 文件已建立", sock.exists())
 
         print("\n— 反向代理前缀（插件复用统一登录地址） —")
-        code, j, _ = req(port, "/eb-api/api/v1/health")
+        code, j, _ = req(port, "/fn-api/api/v1/health")
         check("零配置反代 A：health 可达", code == 200 and j.get("ok") is True, code)
-        check("零配置反代 A：base 注入 /eb-api/",
-              isinstance(j, dict) and j.get("base") == "/eb-api/", j.get("base") if isinstance(j, dict) else j)
-        code, page, _ = req(port, "/eb-api/")
+        check("零配置反代 A：base 注入 /fn-api/",
+              isinstance(j, dict) and j.get("base") == "/fn-api/", j.get("base") if isinstance(j, dict) else j)
+        code, page, _ = req(port, "/fn-api/")
         check("零配置反代 A：首页 <base> 带前缀",
-              code == 200 and '<base href="/eb-api/">' in str(page))
-        code, _, _ = req(port, "/eb-api/style.css")
+              code == 200 and '<base href="/fn-api/">' in str(page))
+        code, _, _ = req(port, "/fn-api/style.css")
         check("零配置反代 A：静态资源可达", code == 200)
-        code, page, _ = req(port, "/eb-api")
+        code, page, _ = req(port, "/fn-api")
         check("无尾斜杠的反代首页也返回界面",
-              code == 200 and '<base href="/eb-api/">' in str(page))
+              code == 200 and '<base href="/fn-api/">' in str(page))
 
-        code, j, _ = req(port, "/api/v1/health", headers={"X-Forwarded-Prefix": "/eb-api"})
+        code, j, _ = req(port, "/api/v1/health", headers={"X-Forwarded-Prefix": "/fn-api"})
         check("模式 B：health 经请求头补回 base",
-              isinstance(j, dict) and j.get("base") == "/eb-api/")
-        code, page, _ = req(port, "/", headers={"X-Forwarded-Prefix": "/eb-api"})
+              isinstance(j, dict) and j.get("base") == "/fn-api/")
+        code, page, _ = req(port, "/", headers={"X-Forwarded-Prefix": "/fn-api"})
         check("模式 B：首页 <base> 带前缀",
-              code == 200 and '<base href="/eb-api/">' in str(page))
+              code == 200 and '<base href="/fn-api/">' in str(page))
 
         for bad, label in (('/"><script>alert(1)</script>', "HTML 注入"),
                            ("/../../etc", "路径穿越"),
@@ -658,11 +658,11 @@ def main():
         code, j, _ = req(port, PREFIX + "/api/v1/health")
         check("统一网关前缀仍正常", isinstance(j, dict) and j.get("base") == PREFIX + "/")
 
-        code, _, _ = req(port, "/eb-api/api/v1/status")
+        code, _, _ = req(port, "/fn-api/api/v1/status")
         check("反代路径下未登录仍被拒绝", code == 401)
-        code, j, _ = req(port, "/eb-api/api/v1/status", token=admin)
+        code, j, _ = req(port, "/fn-api/api/v1/status", token=admin)
         check("反代路径下带会话可访问", code == 200 and j.get("ok") is True)
-        code, j, _ = req(port, "/eb-api/api/v1/auth/login", method="POST",
+        code, j, _ = req(port, "/fn-api/api/v1/auth/login", method="POST",
                          body={"username": "admin", "password": "Admin@123456"})
         check("反代路径下可直接登录", code == 200 and bool(j.get("token")))
 

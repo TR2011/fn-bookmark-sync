@@ -1,5 +1,5 @@
 {
   "port-config": {
-    "protocol-file": "EdgeBookmarks.sc"
+    "protocol-file": "fn-bookmark-sync.sc"
   }
 }

@@ -123,7 +123,7 @@ export function normalizeServerUrl(raw) {
   } catch (e) {
     return '';
   }
-  // 保留路径前缀：自建反代时插件基址是 https://<统一登录地址>:<端口>/eb-api，
+  // 保留路径前缀：自建反代时插件基址是 https://<统一登录地址>:<端口>/fn-api，
   // 而不是 origin。旧版本用 u.origin 会把路径丢掉，导致反代永远连不上。
   const p = u.pathname.replace(/\/+$/, '');
   return u.origin + (p && p !== '/' ? p : '');

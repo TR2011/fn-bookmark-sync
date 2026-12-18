@@ -9,12 +9,12 @@
 | 通道 | 基址 | 使用者 | 鉴权 |
 | --- | --- | --- | --- |
 | TCP 直连 | `http://<NAS-IP>:8765` | 浏览器插件、局域网访问 | 应用账号密码换取的会话令牌 |
-| 统一网关 | `https://<飞牛域名>/app/edge-bookmarks` | 桌面 Web 界面；插件也可使用 | 同上（飞牛另外校验 NAS 登录态，插件需浏览器已登录飞牛） |
-| 自建反代 | `https://<统一登录地址>:<端口>/eb-api` | 浏览器插件（复用登录地址时） | 同上 |
+| 统一网关 | `https://<飞牛域名>/app/fn-bookmark-sync` | 桌面 Web 界面；插件也可使用 | 同上（飞牛另外校验 NAS 登录态，插件需浏览器已登录飞牛） |
+| 自建反代 | `https://<统一登录地址>:<端口>/fn-api` | 浏览器插件（复用登录地址时） | 同上 |
 
-网关通道下所有接口路径都要带 `/app/edge-bookmarks` 前缀，服务端会剥离前缀，前端通过注入 `<base href="/app/edge-bookmarks/">` 自动使用相对路径。
+网关通道下所有接口路径都要带 `/app/fn-bookmark-sync` 前缀，服务端会剥离前缀，前端通过注入 `<base href="/app/fn-bookmark-sync/">` 自动使用相对路径。
 
-**自建反代**前缀任意（如 `/eb-api`），服务端三种方式识别：① 自动从 `/eb-api/api/v1/...` 推断第一段为前缀（零配置）；② `EB_PROXY_PREFIXES=/eb-api`；③ 反代剥离前缀时追加 `X-Forwarded-Prefix: /eb-api`（推荐）。该头会被严格校验，不接受 `..`、尖括号、引号，防止注入 HTML `<base>`。详见 [反向代理与统一登录地址](反向代理与统一登录地址.md)。
+**自建反代**前缀任意（如 `/fn-api`），服务端三种方式识别：① 自动从 `/fn-api/api/v1/...` 推断第一段为前缀（零配置）；② `FN_PROXY_PREFIXES=/fn-api`；③ 反代剥离前缀时追加 `X-Forwarded-Prefix: /fn-api`（推荐）。该头会被严格校验，不接受 `..`、尖括号、引号，防止注入 HTML `<base>`。详见 [反向代理与统一登录地址](反向代理与统一登录地址.md)。
 
 ---
 
@@ -47,11 +47,11 @@
 
 ```json
 {
-  "ok": true, "app": "edge-bookmarks", "title": "Fn收藏夹同步",
+  "ok": true, "app": "fn-bookmark-sync", "title": "Fn收藏夹同步",
   "version": "1.0.0", "authMode": "username-password",
   "needsAdminSetup": false, "time": "2026-11-25T09:00:00+08:00",
-  "base": "/eb-api/", "channel": "direct",
-  "prefixes": ["/app/edge-bookmarks", "/eb-api"]
+  "base": "/fn-api/", "channel": "direct",
+  "prefixes": ["/app/fn-bookmark-sync", "/fn-api"]
 }
 ```
 
@@ -62,8 +62,8 @@
   "ok": true, "title": "Fn收藏夹同步", "version": "1.0.0",
   "needsAdminSetup": false, "userCount": 2,
   "gatewayAuth": true, "gatewayUser": "admin",
-  "gatewayPrefix": "/app/edge-bookmarks", "proxyPrefixes": ["/app/edge-bookmarks"],
-  "pageBase": "/app/edge-bookmarks/", "directPort": 8765,
+  "gatewayPrefix": "/app/fn-bookmark-sync", "proxyPrefixes": ["/app/fn-bookmark-sync"],
+  "pageBase": "/app/fn-bookmark-sync/", "directPort": 8765,
   "pluginUrl": "http://192.0.2.10:8765",
   "pluginUrlAlt": "http://nas.example.com:8765",
   "pluginUrls": ["http://192.0.2.10:8765", "http://nas.example.com:8765"],
@@ -111,31 +111,31 @@
 
 管理端「连接浏览器插件」卡片的数据来源。地址按「**配置的内网地址 → 配置的外网地址 → 当前管理页地址 → 局域网自动枚举**」排列；未配置时与旧版一致（主地址即当前管理页地址）。
 
-以下示例对应「管理页填了内网 `http://192.0.2.10:8765`、未填外网地址，从 `https://nas.example.com:9443/app/edge-bookmarks` 打开」的场景：
+以下示例对应「管理页填了内网 `http://192.0.2.10:8765`、未填外网地址，从 `https://nas.example.com:9443/app/fn-bookmark-sync` 打开」的场景：
 
 ```json
 {
-  "ok": true, "app": "edge-bookmarks", "title": "Fn收藏夹同步", "version": "1.0.0",
+  "ok": true, "app": "fn-bookmark-sync", "title": "Fn收藏夹同步", "version": "1.0.0",
   "serverUrl": "http://192.0.2.10:8765",
-  "serverUrlAlt": "https://nas.example.com:9443/app/edge-bookmarks",
-  "serverUrls": ["http://192.0.2.10:8765", "https://nas.example.com:9443/app/edge-bookmarks", "http://nas.example.com:8765"],
+  "serverUrlAlt": "https://nas.example.com:9443/app/fn-bookmark-sync",
+  "serverUrls": ["http://192.0.2.10:8765", "https://nas.example.com:9443/app/fn-bookmark-sync", "http://nas.example.com:8765"],
   "addresses": [
     {"url": "http://192.0.2.10:8765", "label": "内网地址 · 管理页已配置（在家时优先）", "kind": "lan", "primary": true, "alternate": false},
-    {"url": "https://nas.example.com:9443/app/edge-bookmarks", "label": "当前管理页地址 · 飞牛统一网关", "kind": "page", "primary": false, "alternate": true}
+    {"url": "https://nas.example.com:9443/app/fn-bookmark-sync", "label": "当前管理页地址 · 飞牛统一网关", "kind": "page", "primary": false, "alternate": true}
   ],
   "config": {
     "serverUrl": "http://192.0.2.10:8765",
-    "serverUrlAlt": "https://nas.example.com:9443/app/edge-bookmarks",
+    "serverUrlAlt": "https://nas.example.com:9443/app/fn-bookmark-sync",
     "serverUrls": ["http://nas.example.com:8765"]
   },
   "detectedLan": "http://192.0.2.10:8765",
   "pageOrigin": "https://nas.example.com:9443",
-  "pageBase": "/app/edge-bookmarks/",
-  "pageUrl": "https://nas.example.com:9443/app/edge-bookmarks",
-  "gatewayUrl": "https://nas.example.com:9443/app/edge-bookmarks",
+  "pageBase": "/app/fn-bookmark-sync/",
+  "pageUrl": "https://nas.example.com:9443/app/fn-bookmark-sync",
+  "gatewayUrl": "https://nas.example.com:9443/app/fn-bookmark-sync",
   "isGatewayPage": true,
   "channel": "gateway",
-  "gatewayPrefix": "/app/edge-bookmarks",
+  "gatewayPrefix": "/app/fn-bookmark-sync",
   "proxyPrefixes": [],
   "directPort": 8765,
   "network": {"lanUrl": "http://192.0.2.10:8765", "wanUrl": ""},
@@ -153,8 +153,8 @@
 - **配置优先**：`network.lanUrl` 存在时作主地址，`network.wanUrl` 作备用地址；都为空时主地址才是当前管理页地址。
 - **不再下发账号与可复制文本**：没有 `username`、`configText`；账号密码由用户在插件面板手填。`config` 仅保留地址三元组，便于前端展示。
 - `detectedLan` 是服务端探测到的第一个内网地址（含 `8765` 端口），管理端用它**自动预填**内网输入框。
-- 候选来源：配置的内网 / 外网地址、当前管理页地址、本机局域网 IP + `8765`、当前主机名 + `8765`、显式配置的 `EB_PROXY_PREFIXES`、飞牛统一网关入口。
-- **`/eb-api` 等反代路径只有「当前请求经由该前缀」或显式配置 `EB_PROXY_PREFIXES` 时才下发**；未配置时不会出现在 `serverUrl` / `addresses` 里。
+- 候选来源：配置的内网 / 外网地址、当前管理页地址、本机局域网 IP + `8765`、当前主机名 + `8765`、显式配置的 `FN_PROXY_PREFIXES`、飞牛统一网关入口。
+- **`/fn-api` 等反代路径只有「当前请求经由该前缀」或显式配置 `FN_PROXY_PREFIXES` 时才下发**；未配置时不会出现在 `serverUrl` / `addresses` 里。
 - 统一网关 `/app/…` 会进入候选池：插件以 `credentials: 'include'` 请求，复用浏览器里已登录的飞牛会话。网关未登录时返回 `text/plain` 的 `invalid token`，health 探测判为失败并自动降级到下一个候选。
 - 插件按 `serverUrl → serverUrlAlt → serverUrls` 顺序逐个探测 `/api/v1/health`。
 - `hints` 是给界面的端口 / 反代提醒（`level` 取 `info|ok|warn|danger`）：外网地址漏写端口会返回 warn 提示补端口；`canEdit` 表示当前用户能否改地址（仅管理员）。不再返回 `proxyTools`。
@@ -167,10 +167,10 @@
   "ok": true,
   "network": {"lanUrl": "http://192.0.2.10:8765", "wanUrl": ""},
   "detected": {
-    "pageUrl": "https://nas.example.com:9443/app/edge-bookmarks",
+    "pageUrl": "https://nas.example.com:9443/app/fn-bookmark-sync",
     "origin": "https://nas.example.com:9443",
     "lan": ["http://192.0.2.10:8765"],
-    "gatewayUrl": "https://nas.example.com:9443/app/edge-bookmarks",
+    "gatewayUrl": "https://nas.example.com:9443/app/fn-bookmark-sync",
     "directPort": 8765, "tcpListening": true, "tcpError": ""
   },
   "hints": [], "canEdit": true
@@ -180,7 +180,7 @@
 ### POST `/api/v1/network` · 仅管理员
 
 ```json
-{"lanUrl": "192.168.1.10:8765", "wanUrl": "https://nas.example.com/eb-api"}
+{"lanUrl": "192.168.1.10:8765", "wanUrl": "https://nas.example.com/fn-api"}
 ```
 
 - 省略协议自动补 `http://`；空串表示清空（回到自动识别）。
@@ -328,7 +328,7 @@
 - `duplicatesRemoved` = 单次上传内部重复 + 与云端已有记录重复。
 - `skippedDeleted` = 因回收站记录而跳过的条数。
 - `pull=true` 时附带 `incoming`。
-- 同步后自动生成 HTML 备份（仅应用私有 `exports/`；不读 `EB_SHARE_DIR`）。
+- 同步后自动生成 HTML 备份（仅应用私有 `exports/`；不读 `FN_SHARE_DIR`）。
 
 ---
 

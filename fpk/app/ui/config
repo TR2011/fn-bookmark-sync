@@ -1,13 +1,13 @@
 {
   ".url": {
-    "edge-bookmarks.main": {
+    "fn-bookmark-sync.main": {
       "title": "Fn收藏夹同步",
       "icon": "images/icon_{0}.png",
       "type": "url",
       "protocol": "",
-      "gatewayPrefix": "/app/edge-bookmarks",
+      "gatewayPrefix": "/app/fn-bookmark-sync",
       "gatewaySocket": "app.sock",
-      "url": "/app/edge-bookmarks",
+      "url": "/app/fn-bookmark-sync",
       "allUsers": true
     }
   }

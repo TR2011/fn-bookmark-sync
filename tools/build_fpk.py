@@ -31,7 +31,7 @@ SERVER = ROOT / "server"
 EXT = ROOT / "extension"
 DIST = ROOT / "dist"
 # 分发包名：只用于产物文件名，与 fnOS 内部标识 appname 解耦。
-# appname=edge-bookmarks 是应用识别/升级兼容的关键字段，绝不能改；文件名可自由品牌化。
+# appname=fn-bookmark-sync 是应用识别/升级兼容的关键字段，绝不能改；文件名可自由品牌化。
 PACKAGE_NAME = "fn-bookmark-sync"
 IGNORE = {"__pycache__", ".DS_Store", "Thumbs.db"}
 REQUIRED_MANIFEST = ["appname", "version", "display_name", "desc",

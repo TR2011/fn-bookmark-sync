@@ -196,37 +196,37 @@ def main():
         check("给出内网地址检测结果", str(j.get("detectedLan", "")).startswith("http://"),
               j.get("detectedLan"))
         check("直连访问时不下发 /app/ 网关地址",
-              all("/app/edge-bookmarks" not in str(a.get("url")) for a in j.get("addresses", [])))
+              all("/app/fn-bookmark-sync" not in str(a.get("url")) for a in j.get("addresses", [])))
         check("标明为自动识别", j.get("autoDetected") is True)
         check("地址列表含推荐标记", any(a.get("primary") for a in j.get("addresses", [])))
         code, _, _ = req(port, "/api/v1/plugin-config")
         check("插件配置接口需要登录(401)", code == 401)
         code, j2, _ = req(port, "/api/v1/plugin-config",
-                          headers={"X-Forwarded-Prefix": "/eb-api",
+                          headers={"X-Forwarded-Prefix": "/fn-api",
                                    "X-Forwarded-Proto": "https",
                                    "X-Forwarded-Host": "nas.example.com:8443"}, token=admin)
         check("反代访问时自动给出统一登录地址 + 路径",
-              j2.get("serverUrl") == "https://nas.example.com:8443/eb-api", j2.get("serverUrl"))
+              j2.get("serverUrl") == "https://nas.example.com:8443/fn-api", j2.get("serverUrl"))
         code, j3, _ = req(port, "/api/v1/plugin-config",
                           headers={"Host": 'evil"><script>.com'}, token=admin)
         check("恶意 Host 头不会进入配置", "<script>" not in str(j3.get("serverUrl")))
 
-        # 回归：真实用户经飞牛统一网关打开 https://<域名>:9443/app/edge-bookmarks，
-        # NAS 上并没有 /eb-api 反代（实测 404）。主地址必须与地址栏一致。
-        code, j4, _ = req(port, "/app/edge-bookmarks/api/v1/plugin-config",
+        # 回归：真实用户经飞牛统一网关打开 https://<域名>:9443/app/fn-bookmark-sync，
+        # NAS 上并没有 /fn-api 反代（实测 404）。主地址必须与地址栏一致。
+        code, j4, _ = req(port, "/app/fn-bookmark-sync/api/v1/plugin-config",
                           headers={"Host": "nas.example.com:9443",
                                    "X-Forwarded-Proto": "https",
                                    "X-Forwarded-Host": "nas.example.com:9443"}, token=admin)
         check("网关路径可正常路由到插件配置接口", code == 200, code)
         check("网关访问时主地址 = 当前管理页地址",
-              j4.get("serverUrl") == "https://nas.example.com:9443/app/edge-bookmarks",
+              j4.get("serverUrl") == "https://nas.example.com:9443/app/fn-bookmark-sync",
               j4.get("serverUrl"))
-        check("网关场景不再下发不存在的 /eb-api",
-              "/eb-api" not in str(j4.get("serverUrl", "")), j4.get("serverUrl"))
+        check("网关场景不再下发不存在的 /fn-api",
+              "/fn-api" not in str(j4.get("serverUrl", "")), j4.get("serverUrl"))
         check("返回 pageUrl 与网关标记",
               j4.get("pageUrl") == j4.get("serverUrl") and j4.get("isGatewayPage") is True)
         check("网关地址出现在候选列表中",
-              any("/app/edge-bookmarks" in str(a.get("url")) for a in j4.get("addresses", [])))
+              any("/app/fn-bookmark-sync" in str(a.get("url")) for a in j4.get("addresses", [])))
         code, _, h4 = req(port, "/api/v1/health",
                           headers={"Origin": "chrome-extension://abcdefg"})
         check("CORS 回显具体 Origin",
@@ -682,20 +682,20 @@ def main():
         check("写入应用自有数据目录", own.exists())
         check("不再向未声明的共享目录写文件",
               not share.exists() and
-              'os.environ.get("EB_SHARE_DIR"' not in SERVER.read_text(encoding="utf-8"))
+              'os.environ.get("FN_SHARE_DIR"' not in SERVER.read_text(encoding="utf-8"))
         if own.exists():
             text = own.read_text(encoding="utf-8")
             check("备份内容含书签", "github.com" in text or "example.com" in text)
         check("SQLite 数据库文件已生成", (data / "bookmarks.db").exists())
 
         print("\n— 网关 / 反代前缀 —")
-        P = "/app/edge-bookmarks"
+        P = "/app/fn-bookmark-sync"
         code, body, _ = req(port, P + "/")
         check("前缀首页 200", code == 200 and "Fn收藏夹同步" in str(body))
-        check("注入网关 base", '<base href="/app/edge-bookmarks/">' in str(body))
+        check("注入网关 base", '<base href="/app/fn-bookmark-sync/">' in str(body))
         check("占位符已全部替换", "__BASE__" not in str(body))
         code, body, _ = req(port, P)
-        check("无尾斜杠前缀也返回首页", code == 200 and '<base href="/app/edge-bookmarks/">' in str(body))
+        check("无尾斜杠前缀也返回首页", code == 200 and '<base href="/app/fn-bookmark-sync/">' in str(body))
         code, j, _ = req(port, P + "/api/v1/health")
         check("前缀健康检查 200", code == 200 and j.get("ok") is True, j)
         code, j, _ = req(port, P + "/api/v1/status", token=admin)
@@ -704,9 +704,9 @@ def main():
         check("前缀静态资源可访问", code == 200 and "function" in str(body))
         code, body, _ = req(port, "/")
         check("直连首页 base 为根", code == 200 and '<base href="/">' in str(body))
-        code, _, _ = req(port, "/eb-api/api/v1/status")
+        code, _, _ = req(port, "/fn-api/api/v1/status")
         check("反代路径下未登录仍被拒绝", code == 401)
-        code, j, _ = req(port, "/eb-api/api/v1/status", token=admin)
+        code, j, _ = req(port, "/fn-api/api/v1/status", token=admin)
         check("反代路径下带会话可访问", code == 200 and j.get("ok") is True)
 
     finally:

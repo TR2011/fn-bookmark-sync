@@ -25,12 +25,12 @@ Fn收藏夹同步 · 飞牛 OS 服务端（v1.0.0）
     TCP 8765 + 反代前缀  用户自建反向代理，插件用统一登录地址 + 自定义路径
 
 反向代理两种写法都支持：
-    A 保留前缀转发 → 零配置自动识别 /eb-api/api/... 或设置 EB_PROXY_PREFIXES
-    B 剥离前缀转发 → 反代追加 X-Forwarded-Prefix: /eb-api
+    A 保留前缀转发 → 零配置自动识别 /fn-api/api/... 或设置 FN_PROXY_PREFIXES
+    B 剥离前缀转发 → 反代追加 X-Forwarded-Prefix: /fn-api
 
 启动示例：
     python3 server.py --port 8765 --data ./data --config ./config.json --web ./web \
-        --gateway-socket /var/apps/edge-bookmarks/target/app.sock
+        --gateway-socket /var/apps/fn-bookmark-sync/target/app.sock
 """
 
 import argparse
@@ -57,8 +57,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 VERSION = "1.0.0"
-APP_NAME = "edge-bookmarks"       # 内部标识 / 安装目录名，保持不变以兼容升级
-APP_TITLE = "Fn收藏夹同步"          # 显示名称
+APP_NAME = "fn-bookmark-sync"       # 内部标识，同时是安装目录名与网关前缀 /app/fn-bookmark-sync
+APP_TITLE = "Fn收藏夹同步"            # 中文显示名称
 AUTH_MODE = "username-password"
 # v1.0.x 的令牌接口：旧插件/旧书签访问时给出明确升级提示，而不是笼统的 401
 LEGACY_TOKEN_PATHS = {
@@ -75,11 +75,11 @@ USERNAME_RE = re.compile(r"^[\w.@-]{2,32}$", re.UNICODE)
 MAX_URL_LEN = 2000
 
 # 统一网关前缀，与 app/ui/config 的 gatewayPrefix、cmd/main 的
-# EB_GATEWAY_PREFIX 保持一致；端口直连时请求不带此前缀。
-GATEWAY_PREFIX = os.environ.get("EB_GATEWAY_PREFIX", "/app/" + APP_NAME).rstrip("/") or ("/app/" + APP_NAME)
+# FN_GATEWAY_PREFIX 保持一致；端口直连时请求不带此前缀。
+GATEWAY_PREFIX = os.environ.get("FN_GATEWAY_PREFIX", "/app/" + APP_NAME).rstrip("/") or ("/app/" + APP_NAME)
 
 # 自建反向代理的外部路径前缀（逗号分隔）。插件可以直接填
-# https://<统一登录地址>:<端口>/eb-api —— 与桌面同一个地址，不必再记 IP:8765。
+# https://<统一登录地址>:<端口>/fn-api —— 与桌面同一个地址，不必再记 IP:8765。
 PREFIX_RE = re.compile(r"/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*")
 HOST_RE = re.compile(r"^(?:[A-Za-z0-9._~-]+|\[[0-9A-Fa-f:.]+\])(?::\d{1,5})?$")
 
@@ -108,9 +108,9 @@ def safe_prefix(raw, max_len=128):
 
 
 def configured_prefixes():
-    """所有已知外部前缀：统一网关 + 自建反代（EB_PROXY_PREFIXES）。"""
+    """所有已知外部前缀：统一网关 + 自建反代（FN_PROXY_PREFIXES）。"""
     out = [GATEWAY_PREFIX]
-    for item in os.environ.get("EB_PROXY_PREFIXES", "").split(","):
+    for item in os.environ.get("FN_PROXY_PREFIXES", "").split(","):
         p = safe_prefix(item)
         if p and p not in out:
             out.append(p)
@@ -122,8 +122,8 @@ RESERVED_FIRST = {"api", "app", "bin", "web", "ui", "static", "assets"}
 
 
 def auto_prefix(raw):
-    """反代 A 零配置兜底：把 /eb-api/api/v1/... 或 /eb-api/app.js 的
-    第一段识别为外部前缀，无需 EB_PROXY_PREFIXES 或 X-Forwarded-Prefix。"""
+    """反代 A 零配置兜底：把 /fn-api/api/v1/... 或 /fn-api/app.js 的
+    第一段识别为外部前缀，无需 FN_PROXY_PREFIXES 或 X-Forwarded-Prefix。"""
     parts = [p for p in raw.split("/") if p]
     if not parts or parts[0].lower() in RESERVED_FIRST:
         return "", raw
@@ -451,7 +451,7 @@ def plugin_addresses(app, base, headers, gateway=False):
         add(u, "局域网直连 · 端口 %d（无需 NAS 会话）" % port, "lan-auto")
     if direct_host:
         add(direct_host, "当前 NAS 主机 · 直连端口 %d" % port, "host")
-    # 只有明确配置过的反代路径才会进入候选，不再自动生成 /eb-api
+    # 只有明确配置过的反代路径才会进入候选，不再自动生成 /fn-api
     for p in proxies:
         if origin:
             add(origin + p, "已配置反代路径 " + p, "proxy")
@@ -1733,7 +1733,7 @@ def build_tree(rows):
 def maybe_export_share(store, user_id, username=""):
     """每次同步后自动写一份 HTML 备份，只导出当前用户自己的书签。
 
-    不读 EB_SHARE_DIR。config/resource 不声明 data-share 时
+    不读 FN_SHARE_DIR。config/resource 不声明 data-share 时
     TRIM_DATA_SHARE_PATHS 恒为空，那条分支永远走不到，留着只会误导。
     备份统一落在应用私有目录 $TRIM_PKGVAR/exports/。
     """
@@ -2613,15 +2613,15 @@ def build_servers(app, host, port, gateway_socket=None, gateway_test_port=None):
 
 def main():
     parser = argparse.ArgumentParser(description="Fn收藏夹同步 · 飞牛 OS 服务端")
-    parser.add_argument("--host", default=os.environ.get("EB_HOST", "0.0.0.0"))
-    parser.add_argument("--port", type=int, default=int(os.environ.get("EB_PORT", "8765")))
-    parser.add_argument("--data", default=os.environ.get("EB_DATA_DIR", "./data"))
-    parser.add_argument("--config", default=os.environ.get("EB_CONFIG", "./config.json"))
-    parser.add_argument("--web", default=os.environ.get("EB_WEB_DIR", str(Path(__file__).parent / "web")))
-    parser.add_argument("--gateway-socket", default=os.environ.get("EB_GATEWAY_SOCKET", ""),
+    parser.add_argument("--host", default=os.environ.get("FN_HOST", "0.0.0.0"))
+    parser.add_argument("--port", type=int, default=int(os.environ.get("FN_PORT", "8765")))
+    parser.add_argument("--data", default=os.environ.get("FN_DATA_DIR", "./data"))
+    parser.add_argument("--config", default=os.environ.get("FN_CONFIG", "./config.json"))
+    parser.add_argument("--web", default=os.environ.get("FN_WEB_DIR", str(Path(__file__).parent / "web")))
+    parser.add_argument("--gateway-socket", default=os.environ.get("FN_GATEWAY_SOCKET", ""),
                         help="fnOS 统一网关 Unix Socket 路径（${TRIM_APPDEST}/app.sock）")
     parser.add_argument("--gateway-test-port", type=int,
-                        default=int(os.environ.get("EB_GATEWAY_TEST_PORT", "0") or 0),
+                        default=int(os.environ.get("FN_GATEWAY_TEST_PORT", "0") or 0),
                         help="仅供本地回归：用 TCP 端口模拟网关通道")
     parser.add_argument("--print-setup", action="store_true",
                         help="输出初始化状态 JSON 后退出（诊断用）")

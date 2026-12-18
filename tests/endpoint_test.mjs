@@ -67,10 +67,10 @@ globalThis.fetch = async (url, opt = {}) => {
     });
   }
   if (u.includes('/api/v1/health')) {
-    if (gatewayReject && u.includes('/app/edge-bookmarks/')) {
+    if (gatewayReject && u.includes('/app/fn-bookmark-sync/')) {
       return resp(200, null, 'invalid token');   // 飞牛网关未登录时返回 text/plain
     }
-    return resp(200, { ok: true, app: 'edge-bookmarks', version: '1.0.0',
+    return resp(200, { ok: true, app: 'fn-bookmark-sync', version: '1.0.0',
                        authMode: 'username-password', needsAdminSetup: false });
   }
   if (expireOnce && opt.headers && opt.headers.Authorization === 'Bearer ' + GOOD_TOKEN) {
@@ -125,7 +125,7 @@ console.log('\n— 配置与地址解析 —');
   check('主地址与备用地址都在候选里', c.length === 2 && c[0].base === 'http://192.168.1.10:8765');
   check('候选按顺序去重', mod.endpointCandidates(cfg({ serverUrlAlt: 'http://192.168.1.10:8765' })).length === 1);
   check('保留反代路径前缀',
-    mod.normalizeServerUrl('https://nas.example.com:8443/eb-api/') === 'https://nas.example.com:8443/eb-api');
+    mod.normalizeServerUrl('https://nas.example.com:8443/fn-api/') === 'https://nas.example.com:8443/fn-api');
   check('非标端口不被丢弃',
     mod.normalizeServerUrl('https://nas.example.com:8443') === 'https://nas.example.com:8443');
   check('纯 origin 保持不变',
@@ -133,22 +133,22 @@ console.log('\n— 配置与地址解析 —');
   check('缺少协议时自动补 http',
     mod.normalizeServerUrl('192.168.1.10:8765') === 'http://192.168.1.10:8765');
   check('网关地址能被识别为网关通道',
-    mod.looksLikeGateway(cfg({ serverUrl: 'https://nas.example.com/app/edge-bookmarks' })) === true);
+    mod.looksLikeGateway(cfg({ serverUrl: 'https://nas.example.com/app/fn-bookmark-sync' })) === true);
   check('反代地址不会被误判为网关',
-    mod.looksLikeGateway(cfg({ serverUrl: 'https://nas.example.com:8443/eb-api' })) === false);
+    mod.looksLikeGateway(cfg({ serverUrl: 'https://nas.example.com:8443/fn-api' })) === false);
   check('通道标签可读', mod.endpointLabel('alternate').includes('备用'));
 }
 
 console.log('\n— 反向代理路径基址 —');
 {
-  const base = 'https://nas.example.com:8443/eb-api';
+  const base = 'https://nas.example.com:8443/fn-api';
   reset(['https://nas.example.com:8443']);
   const ep = await mod.resolveEndpoint(cfg({ serverUrl: base, serverUrlAlt: '' }), true);
   check('反代地址可作为唯一端点命中', ep.kind === 'primary' && ep.base === base, ep.kind);
   check('health 请求带完整反代路径', calls.some(c => c.url === base + '/api/v1/health'));
 }
 {
-  const base = 'https://nas.example.com:8443/eb-api';
+  const base = 'https://nas.example.com:8443/fn-api';
   reset([]);
   const ep = await mod.resolveEndpoint(cfg({ serverUrl: base, serverUrlAlt: '' }), true);
   check('全不可达时返回逐地址失败明细',
@@ -159,16 +159,16 @@ console.log('\n— 反向代理路径基址 —');
   reset([]);
   let msg = '';
   try {
-    await mod.healthCheck(cfg({ serverUrl: 'https://nas.example.com/app/edge-bookmarks', serverUrlAlt: '' }));
+    await mod.healthCheck(cfg({ serverUrl: 'https://nas.example.com/app/fn-bookmark-sync', serverUrlAlt: '' }));
   } catch (e) { msg = e.message; }
-  check('错误信息列出实际探测地址', msg.includes('/app/edge-bookmarks/api/v1/health'));
+  check('错误信息列出实际探测地址', msg.includes('/app/fn-bookmark-sync/api/v1/health'));
   check('误填网关时给出针对性提示', msg.includes('统一网关'));
 }
 {
   reset([]);
   let msg = '';
   try {
-    await mod.healthCheck(cfg({ serverUrl: 'https://nas.example.com:8443/eb-api', serverUrlAlt: '' }));
+    await mod.healthCheck(cfg({ serverUrl: 'https://nas.example.com:8443/fn-api', serverUrlAlt: '' }));
   } catch (e) { msg = e.message; }
   check('反代失败时提示检查反代/防火墙', msg.includes('8765 已放行') || msg.includes('反向代理'));
 }
@@ -313,21 +313,21 @@ console.log('\n— 飞牛统一网关通道与登录态复用 —');
 {
   reset(['https://nas.example.com:9443', 'http://192.168.1.10:8765']);
   const ep = await mod.resolveEndpoint(cfg({
-    serverUrl: 'https://nas.example.com:9443/app/edge-bookmarks',
+    serverUrl: 'https://nas.example.com:9443/app/fn-bookmark-sync',
     serverUrlAlt: 'http://192.168.1.10:8765'
   }), true);
   check('统一网关地址可作为主地址命中',
-    ep.kind === 'primary' && ep.base === 'https://nas.example.com:9443/app/edge-bookmarks', ep.kind);
+    ep.kind === 'primary' && ep.base === 'https://nas.example.com:9443/app/fn-bookmark-sync', ep.kind);
   check('health 探测携带 credentials（复用飞牛会话）',
     calls.some(c => c.url.includes('/api/v1/health') && c.opt.credentials === 'include'));
   check('网关路径在请求 URL 中完整保留',
-    calls.some(c => c.url === 'https://nas.example.com:9443/app/edge-bookmarks/api/v1/health'));
+    calls.some(c => c.url === 'https://nas.example.com:9443/app/fn-bookmark-sync/api/v1/health'));
 }
 {
   reset(['https://nas.example.com:9443', 'http://192.168.1.10:8765']);
   gatewayReject = true;
   const ep = await mod.resolveEndpoint(cfg({
-    serverUrl: 'https://nas.example.com:9443/app/edge-bookmarks',
+    serverUrl: 'https://nas.example.com:9443/app/fn-bookmark-sync',
     serverUrlAlt: 'http://192.168.1.10:8765'
   }), true);
   check('网关返回 invalid token 时自动降级到局域网直连',
@@ -345,7 +345,7 @@ console.log('\n— 飞牛统一网关通道与登录态复用 —');
 {
   check('附加候选里的网关地址也能被识别',
     mod.looksLikeGateway(cfg({
-      serverUrls: ['https://nas.example.com:9443/app/edge-bookmarks']
+      serverUrls: ['https://nas.example.com:9443/app/fn-bookmark-sync']
     })) === true);
 }
 

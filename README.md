@@ -126,10 +126,10 @@
 | 通道 | 基址 | 使用者 | 鉴权 |
 | --- | --- | --- | --- |
 | TCP 直连 | `http://<NAS-IP>:8765` | 插件、局域网访问 | Bearer 会话令牌（兼容 Basic） |
-| 飞牛统一网关 | `https://<飞牛域名>/app/edge-bookmarks` | 桌面 Web 界面；插件也可候选 | 会话令牌 + 飞牛 NAS 登录态（插件带 Cookie） |
-| 自建反代 | `https://<统一登录地址>/eb-api` | 插件（复用统一登录地址时） | Bearer 会话令牌 |
+| 飞牛统一网关 | `https://<飞牛域名>/app/fn-bookmark-sync` | 桌面 Web 界面；插件也可候选 | 会话令牌 + 飞牛 NAS 登录态（插件带 Cookie） |
+| 自建反代 | `https://<统一登录地址>/fn-api` | 插件（复用统一登录地址时） | Bearer 会话令牌 |
 
-- 统一网关路径 `/app/edge-bookmarks` 由飞牛 nginx 管理，转发前校验 NAS 登录会话；未登录时网关返回 `invalid token`，插件判探测失败并自动降级局域网直连。
+- 统一网关路径 `/app/fn-bookmark-sync` 由飞牛 nginx 管理，转发前校验 NAS 登录会话；未登录时网关返回 `invalid token`，插件判探测失败并自动降级局域网直连。
 - **内外网地址**：管理端一次填好内网 / 外网地址后，插件在家走内网、在外走外网，自动探测切换。
 - **对外端口**：外网同步必须让 `8765/tcp` 可达——路由器端口映射到本机，或反代到 `127.0.0.1:8765`。飞牛 FN Connect 只转发系统端口，**不会转发 8765**。
 - 反代不限定工具：能把域名（+ 端口）转到 `127.0.0.1:8765` 并透传 Host / X-Forwarded-Proto / X-Forwarded-Prefix 即可。外网地址要写「域名 + 端口」，只有 80/443 反代才可省。写法见 [反向代理与统一登录地址](docs/反向代理与统一登录地址.md)。
@@ -191,7 +191,7 @@ fpk/
   manifest               版本 / 端口 / 桌面入口（内部标识不可改）
   cmd/main               安装钩子零副作用；start 负责启动与探活
   app/ui/config          唯一桌面图标（type=url，自动弹新页面）
-  config/resource        port-config → EdgeBookmarks.sc（放行 8765/tcp）
+  config/resource        port-config → fn-bookmark-sync.sc（放行 8765/tcp）
 tools/build_fpk.py       同步源码 → app.tgz → 校验 checksum → 打 .fpk / 插件 zip
 tools/make_icons.py      生成 LOGO（16 / 32 / 48 / 64 / 128 / 256）
 tests/                   5 套自动化测试

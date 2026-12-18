@@ -1,7 +1,7 @@
-appname=edge-bookmarks
+appname=fn-bookmark-sync
 version=1.0.0
 display_name=Fn收藏夹同步
-desc=把 Chromium 系浏览器的收藏夹同步到飞牛 NAS。内网 / 外网地址可在管理页各填一次，插件自动探测可用线路；多用户独立空间，用户名密码登录，书签自动去重、按设备管理、快照可视化管理、导出 HTML / CSV / JSON。需配合安装浏览器插件。
+desc=把 Chromium 系浏览器的书签同步到飞牛 NAS。内网 / 外网地址可在管理页各填一次，插件自动探测可用线路；多用户独立空间，用户名密码登录，书签自动去重、按设备管理、快照可视化管理、导出 HTML / CSV / JSON。需配合安装浏览器插件。
 platform=all
 source=thirdparty
 maintainer=oldkevin
@@ -12,5 +12,5 @@ service_port=8765
 checkport=false
 ctl_stop=true
 desktop_uidir=ui
-desktop_applaunchname=edge-bookmarks.main
+desktop_applaunchname=fn-bookmark-sync.main
 checksum=

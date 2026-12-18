@@ -85,7 +85,7 @@ def main():
     check("manifest 显示名为 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
     ui_cfg = json.loads((pkg / "ui" / "config").read_text(encoding="utf-8"))[".url"]
     check("包内桌面仅一个入口", len(ui_cfg) == 1, list(ui_cfg.keys()))
-    check("入口点击打开新页面", ui_cfg["edge-bookmarks.main"].get("type") == "url")
+    check("入口点击打开新页面", ui_cfg["fn-bookmark-sync.main"].get("type") == "url")
     icons = [pkg / "ICON.PNG", pkg / "ICON_256.PNG",
              app / "ui" / "images" / "icon_64.png",
              app / "ui" / "images" / "icon_256.png"]

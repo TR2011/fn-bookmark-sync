@@ -119,13 +119,13 @@ check('外网地址带端口写法', () => {
 });
 check('外网漏写端口时补 8765 候选', () => {
   assert.equal(withDefaultPort('https://fav.example.com'), 'https://fav.example.com:8765');
-  assert.equal(withDefaultPort('https://fav.example.com/eb-api'),
-               'https://fav.example.com:8765/eb-api');
+  assert.equal(withDefaultPort('https://fav.example.com/fn-api'),
+               'https://fav.example.com:8765/fn-api');
   assert.equal(withDefaultPort('https://fav.example.com:8443'), 'https://fav.example.com:8443');
 });
 check('反代路径前缀被保留（不被截成 origin）', () => {
-  assert.equal(normalizeServerUrl('https://nas.example.com:8443/eb-api/'),
-               'https://nas.example.com:8443/eb-api');
+  assert.equal(normalizeServerUrl('https://nas.example.com:8443/fn-api/'),
+               'https://nas.example.com:8443/fn-api');
 });
 check('空地址返回空串', () => {
   assert.equal(normalizeServerUrl(''), '');
@@ -162,7 +162,7 @@ console.log('\n— 多候选地址自动探测 —');
 const cfg = {
   serverUrl: 'http://192.168.1.10:8765',
   serverUrlAlt: 'http://nas.example.com:8765',
-  serverUrls: ['https://nas.example.com:8443/eb-api', 'http://172.16.0.2:8765'],
+  serverUrls: ['https://nas.example.com:8443/fn-api', 'http://172.16.0.2:8765'],
   activeEndpoint: '', activeAt: 0, activeKind: ''
 };
 check('endpointCandidates 包含附加候选', () => {
@@ -186,8 +186,8 @@ check('最多只取 8 个附加候选', () => {
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async (url) => {
-  if (String(url).includes('/eb-api')) {
-    return new Response(JSON.stringify({ ok: true, app: 'edge-bookmarks', version: '1.0.0' }),
+  if (String(url).includes('/fn-api')) {
+    return new Response(JSON.stringify({ ok: true, app: 'fn-bookmark-sync', version: '1.0.0' }),
                         { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   throw new Error('network down');
@@ -195,7 +195,7 @@ globalThis.fetch = async (url) => {
 // 异步用例单独执行
 try {
   const ep = await resolveEndpoint(cfg, true);
-  assert.equal(ep.base, 'https://nas.example.com:8443/eb-api');
+  assert.equal(ep.base, 'https://nas.example.com:8443/fn-api');
   assert.equal(ep.kind, 'extra');
   PASS.push('主/备不可达时自动命中反代候选地址');
   console.log('  [OK]   主/备不可达时自动命中反代候选地址');
@@ -204,7 +204,7 @@ try {
   console.log('  [FAIL] 主/备不可达时自动命中反代候选地址 · ' + e.message);
 }
 try {
-  assert.equal(store.get('activeEndpoint'), 'https://nas.example.com:8443/eb-api');
+  assert.equal(store.get('activeEndpoint'), 'https://nas.example.com:8443/fn-api');
   PASS.push('命中地址写入缓存');
   console.log('  [OK]   命中地址写入缓存');
 } catch (e) {
