@@ -167,13 +167,13 @@ python tools/build_fpk.py --no-port-config --no-zip   # 对照包（resource={}�
 
 # 5 套自动化测试
 python tests/smoke_test.py          # 227 项：端到端注册/登录/同步/去重/CRUD/设备树/浏览/隔离/地址识别
-python tests/gateway_test.py        # 263 项：网关与反代前缀、内外网地址配置、设备指纹与合并、静态检查
+python tests/gateway_test.py        # 265 项：网关与反代前缀、内外网地址配置、设备指纹与合并、静态检查
 node tests/endpoint_test.mjs        #  61 项：插件端点探测、内外网单填、网关降级、会话失效重登与凭证复用
 node tests/config_import_test.mjs   #  27 项：地址手工填写、端口补全与多候选自动探测
 python tests/fpk_lifecycle_test.py  # FPK 安装/启动/停止生命周期模拟、包内资源（需先构建 1.0.0 主包）
 ```
 
-合计 578 项断言。前四套无需打包即可运行；`fpk_lifecycle` 需先执行 `python tools/build_fpk.py` 生成 `dist/fn-bookmark-sync_1.0.0_all.fpk`（需 bash）。
+合计 580 项断言。前四套无需打包即可运行；`fpk_lifecycle` 需先执行 `python tools/build_fpk.py` 生成 `dist/fn-bookmark-sync_1.0.0_all.fpk`（需 bash）。
 
 更多贡献指引见 [CONTRIBUTING.md](CONTRIBUTING.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
