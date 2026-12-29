@@ -1,7 +1,7 @@
 {
   ".url": {
     "fn-bookmark-sync.main": {
-      "title": "Fn收藏夹同步",
+      "title": "收藏夹同步",
       "icon": "images/icon_{0}.png",
       "type": "url",
       "protocol": "",

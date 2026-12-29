@@ -126,13 +126,13 @@ def main():
         check("健康检查 200", code == 200 and j.get("ok") is True, j)
         check("版本号 1.0.0", j.get("version") == "1.0.0")
         check("健康检查不泄露用户数据", "users" not in j and "token" not in j)
-        check("显示名为 Fn收藏夹同步", j.get("title") == "Fn收藏夹同步")
+        check("显示名为 收藏夹同步", j.get("title") == "收藏夹同步")
         check("认证方式为用户名密码", j.get("authMode") == "username-password")
         check("首次打开需要注册管理员", j.get("needsAdminSetup") is True)
         check("CORS 头存在", h.get("Access-Control-Allow-Origin") == "*")
 
         code, body, _ = req(port, "/")
-        check("Web 界面可访问且名称正确", code == 200 and "Fn收藏夹同步" in str(body))
+        check("Web 界面可访问且名称正确", code == 200 and "收藏夹同步" in str(body))
         check("Web 界面含注册管理员入口", "registerBox" in str(body))
         check("Web 界面不再出现访问令牌", "领取访问令牌" not in str(body))
 
@@ -691,7 +691,7 @@ def main():
         print("\n— 网关 / 反代前缀 —")
         P = "/app/fn-bookmark-sync"
         code, body, _ = req(port, P + "/")
-        check("前缀首页 200", code == 200 and "Fn收藏夹同步" in str(body))
+        check("前缀首页 200", code == 200 and "收藏夹同步" in str(body))
         check("注入网关 base", '<base href="/app/fn-bookmark-sync/">' in str(body))
         check("占位符已全部替换", "__BASE__" not in str(body))
         code, body, _ = req(port, P)

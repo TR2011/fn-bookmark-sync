@@ -1,4 +1,4 @@
-# Fn收藏夹同步
+# 收藏夹同步
 
 > 把 Chromium 系浏览器（Edge / Chrome / Brave / Vivaldi / Opera 等）的收藏夹自动同步到你自己的飞牛 OS（fnOS）NAS。浏览器侧是 Manifest V3 插件，NAS 侧是零第三方依赖的 Python 标准库服务，打包为 `.fpk`。数据只存在本机 SQLite，多用户各自独立空间。
 
@@ -7,7 +7,7 @@
 | 当前版本 | **v1.0.0**（配置最简：内网自动填、外网填域名+端口、账号插件自填 · 端口提醒 · 面板一体化） |
 | 开发者 | **oldkevin** |
 | 协议 | MIT（见 [LICENSE](LICENSE)） |
-| 产品名 | Fn收藏夹同步 |
+| 产品名 | 收藏夹同步 |
 
 ---
 
@@ -42,7 +42,7 @@
 2. 应用中心 →「手动安装」→ 上传 `dist/fn-bookmark-sync_1.0.0_all.fpk` → 选择安装空间 → 启动。
    - 若因端口声明安装失败，改用 `fn-bookmark-sync_1.0.0_all_noport.fpk` 对照包。
    - 系统不识别 `platform=all` 时改用 `fn-bookmark-sync_1.0.0_x86.fpk` / `fn-bookmark-sync_1.0.0_arm.fpk`。
-3. 桌面只保留**一个**图标「Fn收藏夹同步」，点开自动弹出新页面。
+3. 桌面只保留**一个**图标「收藏夹同步」，点开自动弹出新页面。
 
 > 安装报错见 [安装失败排查](docs/安装失败排查.md)；装好了点图标没反应见 [点开无反应排查](docs/点开无反应排查.md)。
 

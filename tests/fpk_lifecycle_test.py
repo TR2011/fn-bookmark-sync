@@ -82,7 +82,7 @@ def main():
     print("— 包结构与单图标入口 —")
     manifest = (pkg / "manifest").read_text(encoding="utf-8")
     check("manifest 版本与 fpk/manifest 一致", ("version=" + VERSION) in manifest)
-    check("manifest 显示名为 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
+    check("manifest 显示名为 收藏夹同步", "display_name=收藏夹同步" in manifest)
     ui_cfg = json.loads((pkg / "ui" / "config").read_text(encoding="utf-8"))[".url"]
     check("包内桌面仅一个入口", len(ui_cfg) == 1, list(ui_cfg.keys()))
     check("入口点击打开新页面", ui_cfg["fn-bookmark-sync.main"].get("type") == "url")

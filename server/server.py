@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Fn收藏夹同步 · 飞牛 OS 服务端（v1.0.0）
+收藏夹同步 · 飞牛 OS 服务端（v1.0.0）
 
 零第三方依赖，仅使用 Python 标准库（http.server / sqlite3 / hashlib）。
 
@@ -58,7 +58,7 @@ from pathlib import Path
 
 VERSION = "1.0.0"
 APP_NAME = "fn-bookmark-sync"       # 内部标识，同时是安装目录名与网关前缀 /app/fn-bookmark-sync
-APP_TITLE = "Fn收藏夹同步"            # 中文显示名称
+APP_TITLE = "收藏夹同步"            # 中文显示名称
 AUTH_MODE = "username-password"
 # v1.0.x 的令牌接口：旧插件/旧书签访问时给出明确升级提示，而不是笼统的 401
 LEGACY_TOKEN_PATHS = {
@@ -1823,7 +1823,7 @@ def bookmarks_csv(rows):
 # ---------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "FnBookmarks/" + VERSION
+    server_version = "FavSync/" + VERSION
     protocol_version = "HTTP/1.1"
 
     @property
@@ -2612,7 +2612,7 @@ def build_servers(app, host, port, gateway_socket=None, gateway_test_port=None):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Fn收藏夹同步 · 飞牛 OS 服务端")
+    parser = argparse.ArgumentParser(description="收藏夹同步 · 飞牛 OS 服务端")
     parser.add_argument("--host", default=os.environ.get("FN_HOST", "0.0.0.0"))
     parser.add_argument("--port", type=int, default=int(os.environ.get("FN_PORT", "8765")))
     parser.add_argument("--data", default=os.environ.get("FN_DATA_DIR", "./data"))

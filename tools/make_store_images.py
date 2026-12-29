@@ -86,7 +86,7 @@ def screenshot_canvas(shot_path, title, bullets, out_path, size=(1280, 800)):
 
     pad = round(W * 0.05)
     d = ImageDraw.Draw(canvas)
-    d.text((pad, round(H * 0.0675)), "Fn收藏夹同步", font=font(round(H * 0.0375), True), fill=BRAND)
+    d.text((pad, round(H * 0.0675)), "收藏夹同步", font=font(round(H * 0.0375), True), fill=BRAND)
     d.text((pad, round(H * 0.125)), title, font=font(round(H * 0.05), True), fill=INK)
 
     card = (pad, round(H * 0.2325), W - pad, round(H * 0.9275))
@@ -138,7 +138,7 @@ def make_promo(master):
     logo = master.resize((92, 92), Image.LANCZOS)
     canvas.alpha_composite(logo, (34, 40))
     d = ImageDraw.Draw(canvas)
-    d.text((34, 150), "Fn收藏夹同步", font=font(34, True), fill=(255, 255, 255))
+    d.text((34, 150), "收藏夹同步", font=font(34, True), fill=(255, 255, 255))
     d.text((34, 202), "浏览器收藏夹 → 飞牛 fnOS NAS", font=font(19), fill=(216, 240, 234))
     d.text((34, 232), "v1.0.0 · oldkevin", font=font(17), fill=(178, 214, 206))
     canvas.convert("RGB").save(OUT / "promo_440x280.png", "PNG")

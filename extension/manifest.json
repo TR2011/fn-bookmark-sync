@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
-  "name": "Fn收藏夹同步",
-  "short_name": "Fn收藏夹",
+  "name": "收藏夹同步",
+  "short_name": "收藏夹",
   "version": "1.0.0",
   "description": "把浏览器收藏夹同步到你自己的飞牛 OS（fnOS）NAS。连接、同步策略、运行状态、历史备份全部集成在插件面板内，默认不自动同步。",
   "author": "oldkevin",
@@ -21,7 +21,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Fn收藏夹同步",
+    "default_title": "收藏夹同步",
     "default_popup": "popup.html",
     "default_icon": {
       "16": "icons/16.png",

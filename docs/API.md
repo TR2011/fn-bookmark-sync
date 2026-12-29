@@ -1,4 +1,4 @@
-# Fn收藏夹同步 · HTTP API
+# 收藏夹同步 · HTTP API
 
 版本：`v1.0.0` · 编码：UTF-8 · 数据格式：JSON · 存储：SQLite（`bookmarks.db`）
 
@@ -47,7 +47,7 @@
 
 ```json
 {
-  "ok": true, "app": "fn-bookmark-sync", "title": "Fn收藏夹同步",
+  "ok": true, "app": "fn-bookmark-sync", "title": "收藏夹同步",
   "version": "1.0.0", "authMode": "username-password",
   "needsAdminSetup": false, "time": "2026-11-25T09:00:00+08:00",
   "base": "/fn-api/", "channel": "direct",
@@ -59,7 +59,7 @@
 
 ```json
 {
-  "ok": true, "title": "Fn收藏夹同步", "version": "1.0.0",
+  "ok": true, "title": "收藏夹同步", "version": "1.0.0",
   "needsAdminSetup": false, "userCount": 2,
   "gatewayAuth": true, "gatewayUser": "admin",
   "gatewayPrefix": "/app/fn-bookmark-sync", "proxyPrefixes": ["/app/fn-bookmark-sync"],
@@ -115,7 +115,7 @@
 
 ```json
 {
-  "ok": true, "app": "fn-bookmark-sync", "title": "Fn收藏夹同步", "version": "1.0.0",
+  "ok": true, "app": "fn-bookmark-sync", "title": "收藏夹同步", "version": "1.0.0",
   "serverUrl": "http://192.0.2.10:8765",
   "serverUrlAlt": "https://nas.example.com:9443/app/fn-bookmark-sync",
   "serverUrls": ["http://192.0.2.10:8765", "https://nas.example.com:9443/app/fn-bookmark-sync", "http://nas.example.com:8765"],

@@ -86,7 +86,7 @@ def static_checks():
     cfg = json.loads((ROOT / "fpk/app/ui/config").read_text(encoding="utf-8"))[".url"]
     check("桌面只保留一个图标", len(cfg) == 1, list(cfg.keys()))
     main_entry = cfg["fn-bookmark-sync.main"]
-    check("图标名称为 Fn收藏夹同步", main_entry.get("title") == "Fn收藏夹同步")
+    check("图标名称为 收藏夹同步", main_entry.get("title") == "收藏夹同步")
     check("点开自动弹出新页面(type=url)", main_entry.get("type") == "url")
     check("声明 gatewayPrefix", main_entry.get("gatewayPrefix") == PREFIX)
     check("声明 gatewaySocket", main_entry.get("gatewaySocket") == "app.sock")
@@ -100,13 +100,13 @@ def static_checks():
     check("manifest 版本 1.0.0", "version=1.0.0" in manifest)
     check("manifest 满足统一网关最低版本（1.1.3100）",
           "os_min_version=1.1.3100" in manifest)
-    check("manifest 显示名 Fn收藏夹同步", "display_name=Fn收藏夹同步" in manifest)
+    check("manifest 显示名 收藏夹同步", "display_name=收藏夹同步" in manifest)
     check("desktop_applaunchname 指向唯一入口",
           "desktop_applaunchname=fn-bookmark-sync.main" in manifest)
     check("保留 service_port 给插件直连", "service_port=8765" in manifest)
     check("未声明 install_dep_apps", "install_dep_apps" not in manifest)
     check("manifest 介绍含插件名称与商店检索方式",
-          "desc=" in manifest and "Fn收藏夹同步" in manifest.split("desc=")[1].split("\n")[0]
+          "desc=" in manifest and "收藏夹同步" in manifest.split("desc=")[1].split("\n")[0]
           and "Edge 加载项商店" in manifest)
     check("manifest 介绍含 GitHub 兜底与开发者模式指引",
           "github.com/TR2011/fn-bookmark-sync" in manifest and
@@ -150,7 +150,7 @@ def static_checks():
 
     extmanifest = json.loads((ROOT / "extension/manifest.json").read_text(encoding="utf-8"))
     check("插件版本 1.0.0", extmanifest.get("version") == "1.0.0")
-    check("插件名称 Fn收藏夹同步", extmanifest.get("name") == "Fn收藏夹同步")
+    check("插件名称 收藏夹同步", extmanifest.get("name") == "收藏夹同步")
     shared = (ROOT / "extension/shared.js").read_text(encoding="utf-8")
     check("插件使用账号密码登录", "/api/v1/auth/login" in shared)
     check("插件保存会话令牌", "sessionToken" in shared)
@@ -476,7 +476,7 @@ def main():
         code, html, _ = req(gw, PREFIX)
         check("网关首页 200", code == 200)
         check("首页注入网关 base", '<base href="%s/">' % PREFIX in html)
-        check("首页显示新名称", "Fn收藏夹同步" in html)
+        check("首页显示新名称", "收藏夹同步" in html)
         code, direct, _ = req(port, "/")
         check("直连首页 200 且 base=/", code == 200 and '<base href="/">' in direct)
         code, js, _ = req(gw, PREFIX + "/app.js")
