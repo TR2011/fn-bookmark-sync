@@ -160,6 +160,8 @@
 ```bash
 # 构建
 python tools/make_icons.py                            # 重新生成 LOGO
+python tools/make_previews.py                          # 起本地服务 + Edge 无头截屏，重出 docs 两张界面预览
+python tools/make_store_images.py                      # 由预览图生成商店 logo / promo / 截图（1280×800 与 1920×1080）
 python tools/build_fpk.py                             # 主包 + 插件 zip（输出到 dist/）
 python tools/build_fpk.py --platform x86 --no-zip     # 单架构包
 python tools/build_fpk.py --platform arm --no-zip
